@@ -937,6 +937,25 @@ do {
     try? FileManager.default.removeItem(atPath: home)
 }
 
+// 16b. isDir follows symlinks: a kit dir reached through a symlink (the
+// splash-m1 "current -> 1.7.1-m1" layout) is a directory; a symlink to a
+// file or a broken link is not.
+do {
+    let base = "/tmp/splashui-isdir-\(ProcessInfo.processInfo.processIdentifier)"
+    try? FileManager.default.removeItem(atPath: base)
+    try FileManager.default.createDirectory(atPath: base + "/real", withIntermediateDirectories: true)
+    try "f".write(toFile: base + "/file", atomically: true, encoding: .utf8)
+    try FileManager.default.createSymbolicLink(atPath: base + "/link-to-dir", withDestinationPath: "real")
+    try FileManager.default.createSymbolicLink(atPath: base + "/link-to-file", withDestinationPath: "file")
+    try FileManager.default.createSymbolicLink(atPath: base + "/broken", withDestinationPath: "missing")
+    check(isDir(base + "/real"), "isDir(fs): a real directory is a directory")
+    check(isDir(base + "/link-to-dir"), "isDir(fs): a symlink to a directory is a directory")
+    check(!isDir(base + "/link-to-file"), "isDir(fs): a symlink to a file is not a directory")
+    check(!isDir(base + "/broken"), "isDir(fs): a broken symlink is not a directory")
+    check(!isDir(base + "/missing"), "isDir(fs): a missing path is not a directory")
+    try? FileManager.default.removeItem(atPath: base)
+}
+
 // ---- first-run seed + startup activation (S1b: D10/D11/D12) ----------------
 
 // 17. firstRunConfig: a Homebrew keg (1.3.1+) -> engine auto + one "Default"

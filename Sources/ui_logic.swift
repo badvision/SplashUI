@@ -3817,11 +3817,13 @@ private func registryTickValue(_ report: RegistryReport?) -> Any {
 }
 // MARK: - Real-FS runtime detection (moved from main.swift)
 
-/// A path is a directory.
+/// A path is a directory. Follows symlinks: a kit or model dir reached through
+/// a symlink (the splash-m1 `current -> 1.7.1-m1` layout, or install.sh's
+/// LM-Studio link) is a directory. `attributesOfItem` alone reports the link
+/// itself (`.typeSymbolicLink`) and refused such paths.
 public func isDir(_ path: String) -> Bool {
-    var values = [FileAttributeKey: Any]()
-    do { try values = FileManager.default.attributesOfItem(atPath: path) } catch { return false }
-    return values[.type] as? FileAttributeType == .typeDirectory
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
 }
 
 /// A path's total on-disk size in bytes: a file's own size; a directory's
