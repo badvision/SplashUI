@@ -454,6 +454,27 @@ try {
     assert.equal(env.id, 'envPill');
     assert.deepEqual([...group.querySelectorAll('.btn')].map(b => b.id), ['btnStart', 'btnRestart', 'btnStop']);
   });
+  check('footer: Start is grayed out while the engine runs (app-managed or adopted)', () => {
+    assert.equal($('btnStart').disabled, true, 'app-managed: running → Start disabled');
+    assert.match($('btnStart').title, /already running/);
+    const adopted = panel();
+    adopted.tick({}, { server: { pid: 4242, launched_by_app: false } });
+    assert.equal(adopted.$('btnStart').disabled, true, 'adopted (EXTERNAL): running → Start disabled');
+    assert.equal(adopted.$('envPill').textContent, 'EXTERNAL');
+  });
+  check('footer: Start is enabled while no engine runs', () => {
+    const down = panel();
+    down.tick({}, { server: { pid: null } });
+    assert.equal(down.$('btnStart').disabled, false, 'NOT RUNNING → Start enabled');
+    assert.equal(down.$('pidNum').textContent, '—');
+    assert.equal(down.$('envPill').textContent, 'NOT RUNNING');
+  });
+  check('header: close button hides the panel via the close command', () => {
+    const p = panel();
+    assert.ok($('header').contains($('btnClose')), 'close button lives in the header');
+    p.$('btnClose').click();
+    assert.deepEqual(p.commands.at(-1), { cmd: 'close' });
+  });
   check('settings hamburger toggles the view', () => {
     w.showView('status');
     assert.ok(!$('statusView').hidden && $('settingsView').hidden);

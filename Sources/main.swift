@@ -515,6 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         // port).
         server.plan = computePlan()
         setupStatusItem()
+        setupMainMenu()
         setupPanel()
         if server.pid == nil {
             // pgrep alone can race the process table — confirm via the port: only
@@ -669,6 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             guard g.webUI, let url = URL(string: "http://\(loopbackHost(g.host)):\(g.port)/") else { return }
             NSWorkspace.shared.open(url)
         case "error.dismiss": errorModalOpen = false
+        case "close": hidePanel()
         case "start": presentedLaunchError = nil; server.clearLaunchError(); server.launch()
         case "stop":
             server.stop()
@@ -977,6 +979,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     @objc private func quitApp() {
         NSApplication.shared.terminate(nil)
+    }
+
+    /// The app's main menu. As an LSUIElement app with a borderless panel there
+    /// is no standard menu bar, so without this ⌘Q is dead and the only quit
+    /// was the right-click tray menu. ⌘Q runs the same quitApp as that menu
+    /// item; the engine lifecycle is unchanged.
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About SplashUI",
+                        action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide SplashUI", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let quit = appMenu.addItem(withTitle: "Quit SplashUI", action: #selector(quitApp), keyEquivalent: "q")
+        quit.target = self
+        appItem.submenu = appMenu
+        NSApp.mainMenu = mainMenu
     }
 
     // MARK: Tray icon
