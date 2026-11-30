@@ -1277,12 +1277,18 @@ function cfRenderProfiles() {
 }
 
 // The value an UNSET option displays. Offline shows the engine's effective value
-// (what the launch will do: local-folder model = ON, Hugging Face id = OFF); the
-// reset control stays hidden until the option is explicitly set.
+// (what the launch will do: local-folder model = ON, Hugging Face id = OFF).
+// 1.7.4: activations shows the FAMILY's default (the engine applies it where
+// the option is unset — bf16 for Inkling-2, auto for the other families; the
+// tick's modelTickState carries it per model). The reset control stays hidden
+// until the option is explicitly set, in every case.
 function cfOptionFallback(o, p) {
+  const cp = S && S.cfg && (S.cfg.profiles || []).find(v => v.id === p.id);
   if (o.key === "offline") {
-    const cp = S && S.cfg && (S.cfg.profiles || []).find(v => v.id === p.id);
     if (cp && typeof cp.offline_effective === "boolean") return cp.offline_effective;
+  }
+  if (o.key === "activations") {
+    if (cp && typeof cp.default_activations === "string") return cp.default_activations;
   }
   return o.default;
 }

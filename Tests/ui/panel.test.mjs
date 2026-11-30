@@ -919,6 +919,78 @@ try {
 } finally { v171.close(); }
 
 
+// ---- 1.7.4: the two new options render contract-driven — zero hand-built
+// controls; the contract table is the single source (D3). --activations'
+// unset display is the FAMILY's default (the engine applies it where unset:
+// bf16 for Inkling-2, auto for the other families — the tick's modelTickState
+// carries it per model).
+const DEF_174 = [
+  { key: 'weights', flag: '--weights', kind: 'value', group: 'memory', default: 'original', choices: ['original', 'auto'], requires: [] },
+  { key: 'shutdown_timeout', flag: '--shutdown-timeout', kind: 'value', group: 'api', default: '5', requires: [] },
+  { key: 'activations', flag: '--activations', kind: 'value', group: 'api', default: 'auto', choices: ['auto', 'bf16'], requires: [] }
+];
+const defs174 = [...DEFAULT_DEFS, ...DEF_174];
+const v174 = panel({ optionDefs: defs174 });
+try {
+  const { w, $, tick, flushTimers } = v174;
+  w.showView('settings');
+  check('--weights renders in the MEMORY tab as an original|auto pill, original selected, no reset pill', () => {
+    $('ptabMemory').click();
+    assert.ok($('ptabMemoryPanel').contains($('option-weights')), 'weights row is in the memory tab');
+    assert.equal($('option-weights').type, 'hidden');
+    assert.equal(w.document.querySelector('[data-option-choice="weights"][data-value="original"]').classList.contains('on'), true, 'original is the engine default');
+    assert.equal(w.document.querySelector('[data-option-choice="weights"][data-value="auto"]').classList.contains('on'), false);
+    assert.ok(w.document.querySelector('[data-option-reset="weights"]').hidden, 'unset -> no reset pill');
+  });
+  check('--weights: an explicit choice round-trips into the saved config and earns a reset pill', () => {
+    w.document.querySelector('[data-option-choice="weights"][data-value="auto"]').click();
+    flushTimers();
+    assert.equal(v174.doc().profiles[0].options.weights, 'auto');
+    assert.equal(w.document.querySelector('[data-option-reset="weights"]').hidden, false, 'set -> reset pill visible');
+  });
+  check('--shutdown-timeout renders in the API tab as a free-form duration, the 5s default in the placeholder, no reset pill', () => {
+    $('ptabApi').click();
+    const input = $('option-shutdown_timeout');
+    assert.ok(input, 'shutdown-timeout input exists');
+    assert.ok($('ptabApiPanel').contains(input), 'shutdown-timeout is in the api tab (the requests remap)');
+    assert.equal(input.type, 'text', 'a duration is a free-form text field');
+    assert.equal(input.placeholder, '5', 'the engine default 5s shows where unset');
+    assert.ok(w.document.querySelector('[data-option-reset="shutdown_timeout"]').hidden, 'unset -> no reset pill');
+  });
+  check('--shutdown-timeout: a typed duration round-trips into the saved config and earns a reset pill', () => {
+    $('option-shutdown_timeout').value = '10s';
+    $('option-shutdown_timeout').dispatchEvent(new w.Event('change'));
+    flushTimers();
+    assert.equal(v174.doc().profiles[0].options.shutdown_timeout, '10s');
+    assert.equal(w.document.querySelector('[data-option-reset="shutdown_timeout"]').hidden, false);
+  });
+  check('--activations unset shows the static auto default when the model has no family fact', () => {
+    $('ptabApi').click();
+    assert.equal(w.document.querySelector('[data-option-choice="activations"][data-value="auto"]').classList.contains('on'), true);
+    assert.equal(w.document.querySelector('[data-option-choice="activations"][data-value="bf16"]').classList.contains('on'), false);
+  });
+  check('--activations unset shows the FAMILY default (bf16 for Inkling-2) from the tick', () => {
+    const profs = v174.w.__test.S().cfg.profiles.map(p => p.id === 'p1' ? { ...p, default_activations: 'bf16' } : p);
+    tick({ profiles: profs });
+    assert.equal(w.document.querySelector('[data-option-choice="activations"][data-value="bf16"]').classList.contains('on'), true, 'the engine applies bf16 for this model');
+    assert.equal(w.document.querySelector('[data-option-choice="activations"][data-value="auto"]').classList.contains('on'), false);
+    assert.ok(w.document.querySelector('[data-option-reset="activations"]').hidden, 'still unset -> no reset pill');
+  });
+  check('--activations: an explicit auto on a bf16-default family round-trips (the plan must emit it, not omit it)', () => {
+    w.document.querySelector('[data-option-choice="activations"][data-value="auto"]').click();
+    flushTimers();
+    assert.equal(v174.doc().profiles[0].options.activations, 'auto');
+    assert.equal(w.document.querySelector('[data-option-reset="activations"]').hidden, false);
+  });
+  check('1.7.4 option set is absent when the contract lacks it (versioned registry)', () => {
+    const old = panel();   // DEFAULT_DEFS = the 1.3.0-era contract: no 1.7.4 rows
+    old.w.showView('settings');
+    assert.equal(old.$('option-weights'), null);
+    assert.equal(old.$('option-shutdown_timeout'), null);
+    old.close();
+  });
+} finally { v174.close(); }
+
 // ---- S7: the model chooser ----
 const chooser = panel();
 try {

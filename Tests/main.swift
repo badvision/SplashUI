@@ -1258,19 +1258,22 @@ do {
     let k = contractFor("1.7.3", registry: launchRegistry)
     check(!k.fallback && k.contract.version == "1.7.3" && k.contract.flavor == .launcher,
           "contractFor: 1.7.3 is an exact launcher contract")
+    let l = contractFor("1.7.4", registry: launchRegistry)
+    check(!l.fallback && l.contract.version == "1.7.4" && l.contract.flavor == .launcher,
+          "contractFor: 1.7.4 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.7.3) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.7.4) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.7.4", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.7.3",
-          "contractFor: unseen 1.7.4 -> latest authored 1.7.3 + fallback")
+    let newer = contractFor("1.7.5", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.7.4",
+          "contractFor: unseen 1.7.5 -> latest authored 1.7.4 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.7.3",
-          "contractFor: older 1.2.x -> latest authored 1.7.3 + fallback")
+    check(older.fallback == true && older.contract.version == "1.7.4",
+          "contractFor: older 1.2.x -> latest authored 1.7.4 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.7.3",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.7.4",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -1860,6 +1863,127 @@ do {
 }
 
 
+// 31o. 1.7.4: the shared table adds exactly 2 flags over 1.7.3 — --weights
+// (memory, choices original|auto, default original) and --shutdown-timeout
+// (requests, a duration of at most 15s, default 5); the family registry and
+// config rules are 1.7.3's (the 1.7.4 families.py diff adds no family — the
+// report's new keys only); the per-family facts are the real 1.7.4 keg's
+// executed option_report: every 1.7.3 unusable list and window unchanged,
+// plus the report's new `activations` key — Inkling-2-Mini bf16, every other
+// family auto (byte-for-byte against the executed report).
+do {
+    let c = contract174
+    check(c.options.count == contract173.options.count + 2,
+          "1.7.4 adds exactly 2 options (--weights, --shutdown-timeout)")
+    check(Set(c.options.map { $0.flag }).subtracting(contract173.options.map { $0.flag })
+          == ["--weights", "--shutdown-timeout"],
+          "1.7.4: the two new flags are the only additions (the rest is 1.7.3's table)")
+    check(c.option("weights") == OptionDef(flag: "--weights", key: "weights", kind: .value,
+                                            group: "memory", defValue: "original",
+                                            choices: ["original", "auto"]),
+          "1.7.4 --weights: memory, original|auto, engine default original")
+    check(c.option("shutdown_timeout")?.group == "requests"
+          && c.option("shutdown_timeout")?.defValue == "5",
+          "1.7.4 --shutdown-timeout: requests, engine default 5s")
+    // Contract order (the argv order): the 2 additions append after every
+    // 1.7.3 flag, before the model-axis options (the house convention since
+    // 1.4.0). The FILE order (beside their relatives) is pinned by the s2b
+    // fixture, which the engine — not the app — reads.
+    let flags = c.options.map { $0.flag }
+    check(Array(flags.suffix(12)) == ["--sampling-default", "--max-concurrent-requests", "--recalibrate-ane",
+                                      "--weights", "--shutdown-timeout",
+                                      "--model", "--revision", "--draft-model", "--language-only",
+                                      "--offline", "--model-dir", "--mmproj"],
+          "1.7.4: the 2 new flags append after 1.7.3's shared set, before the model axis (argv order)")
+    check(c.familyRegistry == contract173.familyRegistry,
+          "1.7.4 family registry: 1.7.3's (no new family)")
+    check(c.familyRules == contract173.familyRules,
+          "1.7.4 config rules: 1.7.3's (the model_type values are unchanged)")
+    let facts = c.familyOptionFacts
+    check(facts != nil && facts!.count == 6, "1.7.4 carries facts for all six families")
+    for (name, f) in facts! {
+        let old = contract173.familyOptionFacts![name]!
+        check(f.unusable == old.unusable && f.contextTokens == old.contextTokens
+              && f.maxContextTokens == old.maxContextTokens,
+              "1.7.4 \(name): the unusable/window facts are 1.7.3's (the report diff is the new activations key)")
+    }
+    check(facts?["Inkling-2-Mini"]?.defaultActivations == "bf16",
+          "1.7.4 Inkling-2-Mini: the engine default --activations is bf16 (the keg's executed report)")
+    for name in ["Qwen3.8-27B", "Qwen3.6-35B-A3B", "Qwen3.5-122B-A10B", "Qwen3.8-Flash-Next", "Flint"] {
+        check(facts?[name]?.defaultActivations == "auto",
+              "1.7.4 \(name): the engine default --activations is auto")
+    }
+    // The per-family default rides the tick (modelTickState): bf16 for the
+    // Inkling-2 config, auto for the Qwen config, null for an undetermined one.
+    let ink = modelTickState(model: ProfileModel(source: "lmstudio", id: "org/ink", dir: "/m/ink"),
+        version: "1.7.4", isDir: { $0 == "/m/ink" },
+        fileContents: { $0 == "/m/ink/config.json" ? #"{"model_type":"inkling2_loop"}"# : nil })
+    check(ink["default_activations"] as? String == "bf16",
+          "1.7.4 tick: the Inkling-2 family's --activations default rides the tick as bf16")
+    let qwen = modelTickState(model: ProfileModel(source: "lmstudio", id: "org/q", dir: "/m/q"),
+        version: "1.7.4", isDir: { $0 == "/m/q" },
+        fileContents: { $0 == "/m/q/config.json" ? #"{"model_type":"qwen3_5"}"# : nil })
+    check(qwen["default_activations"] as? String == "auto",
+          "1.7.4 tick: the Qwen family's --activations default rides the tick as auto")
+    let undetermined = modelTickState(model: ProfileModel(source: "hfhub", id: "org/unknown"),
+        version: "1.7.4", isDir: { _ in false }, fileContents: { _ in nil })
+    check(undetermined["default_activations"] is NSNull,
+          "1.7.4 tick: an undetermined family -> null (the UI falls back to the defValue)")
+}
+
+// 31p. planLaunch 1.7.4: --weights / --shutdown-timeout emit ONLY when set
+// (a value equal to the engine default is omitted, the engine reads it
+// itself); --activations is omitted against THIS family's default — an
+// explicit auto on the bf16-default Inkling-2 family is EMITTED (omitting
+// it would silently run bf16), while the explicit auto on an auto-default
+// family is omitted.
+do {
+    var fs = FakeFS()
+    planKit(fs: &fs, path: "/brew/1.7.4/libexec", version: "1.7.4")
+    fs.dir("/models/InklingModel", ["config.json", "model.safetensors"])
+    fs.file("/models/InklingModel/config.json", #"{"model_type":"inkling2_loop"}"#)
+    fs.dir("/models/QwenModel", ["config.json", "model.safetensors"])
+    fs.file("/models/QwenModel/config.json", #"{"model_type":"qwen3_5"}"#)
+    func plan(_ dir: String, _ opts: [String: Any]) -> LaunchConfig {
+        let cfg = planCfgJSON(engineMode: "manual", manualPath: "/brew/1.7.4/libexec", port: 8123, key: "k",
+            name: "P", modelId: "owner/model", modelDir: dir, options: opts,
+            modelSource: "lmstudio")
+        return planLaunch(cfg, home: "/home", isDir: { fs.isDir($0) },
+            isExecutable: { fs.isExecutable($0) }, kitVersion: { readKitVersion(fs: fs, kit: $0) },
+            fileContents: { fs.fileContents($0) }, listDir: { fs.listDir($0) })
+    }
+    let none = plan("/models/QwenModel", [:])
+    check(none.error == nil && none.version == "1.7.4", "1.7.4 Qwen plan is healthy (exact contract, no fallback)")
+    for absent in ["--weights", "--shutdown-timeout", "--activations"] {
+        check(!none.engineArgs.contains(absent), "1.7.4: \(absent) is absent when unset")
+    }
+    let set = plan("/models/QwenModel", ["weights": "auto", "shutdown_timeout": "10s"] as [String: Any])
+    check(set.engineArgs.contains("--weights")
+          && set.engineArgs.firstIndex(of: "--weights").map { set.engineArgs[$0 + 1] == "auto" } == true,
+          "1.7.4: --weights auto emits when set (original is the engine default)")
+    check(set.engineArgs.contains("--shutdown-timeout")
+          && set.engineArgs.firstIndex(of: "--shutdown-timeout").map { set.engineArgs[$0 + 1] == "10s" } == true,
+          "1.7.4: --shutdown-timeout 10s emits when set")
+    let atDefault = plan("/models/QwenModel", ["weights": "original", "shutdown_timeout": "5",
+                                                "activations": "auto"] as [String: Any])
+    for absent in ["--weights", "--shutdown-timeout", "--activations"] {
+        check(!atDefault.engineArgs.contains(absent),
+              "1.7.4: a value equal to the engine/family default is omitted (\(absent))")
+    }
+    let inkAuto = plan("/models/InklingModel", ["activations": "auto"] as [String: Any])
+    check(inkAuto.error == nil && inkAuto.version == "1.7.4", "1.7.4 Inkling-2-Mini plan is healthy (family known)")
+    check(inkAuto.engineArgs.contains("--activations")
+          && inkAuto.engineArgs.firstIndex(of: "--activations").map { inkAuto.engineArgs[$0 + 1] == "auto" } == true,
+          "1.7.4 Inkling-2-Mini: an explicit --activations auto is EMITTED (the family default is bf16; omitting would silently run bf16)")
+    let inkBf16 = plan("/models/InklingModel", ["activations": "bf16"] as [String: Any])
+    check(!inkBf16.engineArgs.contains("--activations"),
+          "1.7.4 Inkling-2-Mini: explicit bf16 == the family default -> omitted (the engine reads it itself)")
+    let inkNone = plan("/models/InklingModel", [:])
+    check(!inkNone.engineArgs.contains("--activations"),
+          "1.7.4 Inkling-2-Mini: unset activations -> nothing on argv (the engine applies the family's bf16)")
+}
+
+
 // 32. THE D9(b) HEADLINE ANCHOR (amended per open item 5): with the seeded
 // default config, the 1.3.0 module argv is byte-identical to the golden baseline
 // EXCEPT the api key moves from argv to the child env as SPLASH_API_KEY.
@@ -2079,17 +2203,17 @@ do {
 }
 
 // 41. Fallback in the builder: a 1.3.9 kit (no authored contract) runs the latest
-// authored mapping (1.7.3) with fallback = true — the launch proceeds (D3); S7
+// authored mapping (1.7.4) with fallback = true — the launch proceeds (D3); S7
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.7.3", "fallback: a 1.3.9 kit maps to the 1.7.3 contract")
+    check(fallback == true && contract.version == "1.7.4", "fallback: a 1.3.9 kit maps to the 1.7.4 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
     check(res.args == ["-u", "install/launcher.py", "serve", "--model", "m/r",
                        "--host", "127.0.0.1", "--port", "8123", "--state-format", "bf16"],
-          "fallback: the 1.7.3 mapping drives the argv (launch proceeds; the 1.7.x new options are unset -> omitted)")
+          "fallback: the 1.7.4 mapping drives the argv (launch proceeds; the 1.7.x new options are unset -> omitted)")
     check(res.env == ["SPLASH_API_KEY": "k"], "fallback: env built from the globals as usual")
 }
 
@@ -5825,6 +5949,32 @@ do {
     check(r173.options == r172.options,
           "s2b parse: the 1.7.3 table's parsed entries are 1.7.2's (the diff is the " +
           "--max-image-pixels help string, which the parser does not read)")
+    let r174 = parseServeOptions(fixtureServeOptions174)
+    check(r174.options.count == 39, "s2b parse: the real 1.7.4 table yields the 39 shared options")
+    check(r174.unrecognized.isEmpty, "s2b parse: no unrecognized blocks in the real 1.7.4 table")
+    func inserted(_ base: [String], _ new: String, before: String) -> [String] {
+        guard let i = base.firstIndex(of: before) else { return base }
+        var t = base; t.insert(new, at: i); return t
+    }
+    check(r174.options.map(\.flag) == inserted(inserted(r173.options.map(\.flag), "--weights", before: "--kv-format"),
+                                               "--shutdown-timeout", before: "--queue-size"),
+          "s2b parse: the 1.7.4 file order (the 2 new flags beside their relatives)")
+    func entry174(_ f: String) -> ServeOptionEntry? { r174.options.first { $0.flag == f } }
+    check(entry174("--weights") == ServeOptionEntry(flag: "--weights", group: "memory",
+                                                    choices: ["original", "auto"], defaultText: "original"),
+          "s2b parse 1.7.4: --weights (memory, choices original|auto, default original)")
+    check(entry174("--shutdown-timeout") == ServeOptionEntry(flag: "--shutdown-timeout", group: "requests",
+                                                             defaultText: "DEFAULT_SHUTDOWN_TIMEOUT"),
+          "s2b parse 1.7.4: --shutdown-timeout (requests; the constant default is symbolic, kept verbatim)")
+    check(entry174("--activations") == ServeOptionEntry(flag: "--activations", group: "requests",
+                                                        choices: ["auto", "bf16"]),
+          "s2b parse 1.7.4: --activations keeps its choices but DROPS its static default (now per-family)")
+    // Every other entry parses exactly as 1.7.3's (the diff's other changes
+    // are help strings, which the parser does not read).
+    let changed174 = Set(["--weights", "--shutdown-timeout", "--activations"])
+    for e in r173.options where !changed174.contains(e.flag) {
+        check(entry174(e.flag) == e, "s2b parse 1.7.4: \(e.flag) parses unchanged from 1.7.3")
+    }
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -5913,6 +6063,15 @@ do {
     check(d173_173.version == "1.7.3", "s2b diff: the 1.7.3 report carries the kit version")
     let d173_172 = registryDiff(r173d, contract: contract172, version: "1.7.3")
     check(d173_172.inSync, "s2b diff: the 1.7.3 table (no new flags) matches the 1.7.2 contract (inSync)")
+    let r174d = parseServeOptions(fixtureServeOptions174)
+    let d174_174 = registryDiff(r174d, contract: contract174, version: "1.7.4")
+    check(d174_174.inSync, "s2b diff: the real 1.7.4 table matches the 1.7.4 contract (inSync)")
+    check(d174_174.version == "1.7.4", "s2b diff: the 1.7.4 report carries the kit version")
+    let twoNew174 = ["--shutdown-timeout", "--weights"]
+    let d174_173 = registryDiff(r174d, contract: contract173, version: "1.7.4")
+    check(!d174_173.inSync && d174_173.missingInContract == twoNew174
+          && d174_173.missingInKit.isEmpty && d174_173.envSecretMismatches.isEmpty,
+          "s2b diff: 1.7.4 table vs the 1.7.3 contract -> exactly the 2 new flags, amber only")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171
@@ -6564,6 +6723,41 @@ do {
     let defs170 = profileOptionDefinitions(version: "1.7.0")
     check(!defs170.contains { ["sampling_defaults", "max_concurrent_requests", "recalibrate_ane"].contains($0["key"] as? String) },
           "1.7.0 optdefs: the 1.7.1 options are absent (versioned registry)")
+}
+
+// 98c. 1.7.4: the 2 new options land in their tabs (--weights in MEMORY,
+// --shutdown-timeout in the API tab via the requests remap); activations keeps
+// its static defValue in the defs (the per-family default rides the tick's
+// modelTickState, shown where it differs); save validation takes the engine's
+// rules — weights a 2-way choice, shutdown-timeout a duration (its 15s
+// ceiling is the engine's own start-time backstop, as the other durations'
+// shapes are).
+do {
+    let defs174 = profileOptionDefinitions(version: "1.7.4")
+    check(defs174.contains { ($0["key"] as? String) == "weights" && ($0["group"] as? String) == "memory" },
+          "1.7.4 optdefs: weights lands in the MEMORY tab")
+    check(defs174.contains { ($0["key"] as? String) == "shutdown_timeout" && ($0["group"] as? String) == "api" },
+          "1.7.4 optdefs: shutdown-timeout lands in the API tab (the requests remap)")
+    check(defs174.contains { ($0["key"] as? String) == "activations" && ($0["default"] as? String) == "auto" },
+          "1.7.4 optdefs: activations keeps its static defValue (the family default rides the tick)")
+    let defs173 = profileOptionDefinitions(version: "1.7.3")
+    check(!defs173.contains { ["weights", "shutdown_timeout"].contains($0["key"] as? String) },
+          "1.7.3 optdefs: the 1.7.4 options are absent (versioned registry)")
+    func docOpt(_ key: String, _ value: String) -> ConfigDoc {
+        var d = defaultConfig(home: "/home", now: now)
+        d.profiles[0].options[key] = .string(value)
+        return d
+    }
+    check(validateConfig(docOpt("weights", "auto")).ok, "1.7.4 save: weights auto saves")
+    check(validateConfig(docOpt("weights", "original")).ok, "1.7.4 save: weights original saves")
+    check(!validateConfig(docOpt("weights", "q8")).ok, "1.7.4 save: an out-of-choice weights value blocks")
+    check(validateConfig(docOpt("shutdown_timeout", "10s")).ok, "1.7.4 save: shutdown-timeout 10s saves")
+    check(validateConfig(docOpt("shutdown_timeout", "5")).ok, "1.7.4 save: shutdown-timeout 5 (plain seconds) saves")
+    check(validateConfig(docOpt("shutdown_timeout", "off")).ok, "1.7.4 save: shutdown-timeout off saves")
+    check(validateConfig(docOpt("shutdown_timeout", "15m")).ok,
+          "1.7.4 save: a duration shape saves (the 15s CEILING is the engine's own start-time backstop, as the other durations' are)")
+    check(!validateConfig(docOpt("shutdown_timeout", "15x")).ok, "1.7.4 save: a non-duration shape blocks")
+    check(!validateConfig(docOpt("shutdown_timeout", "soon")).ok, "1.7.4 save: garbage blocks")
 }
 
 // 99. S7 kitArchOS: the kit dir name yields the arch + OS display.

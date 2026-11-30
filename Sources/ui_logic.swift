@@ -553,10 +553,19 @@ public struct FamilyOptionFacts: Equatable {
     public let unusable: [String]
     public let contextTokens: Int
     public let maxContextTokens: Int
-    public init(unusable: [String], contextTokens: Int, maxContextTokens: Int) {
+    /// 1.7.4: the family's --activations default from the engine's family
+    /// facts (the option_report's `activations` key). 1.7.4 dropped the
+    /// flag's static engine default — the engine applies the family's (bf16
+    /// for Inkling-2, auto for every other family). nil = the contract
+    /// predates the per-family default (1.7.3 and earlier: one static
+    /// default, the flag's OptionDef defValue).
+    public let defaultActivations: String?
+    public init(unusable: [String], contextTokens: Int, maxContextTokens: Int,
+                defaultActivations: String? = nil) {
         self.unusable = unusable
         self.contextTokens = contextTokens
         self.maxContextTokens = maxContextTokens
+        self.defaultActivations = defaultActivations
     }
 }
 
@@ -1081,6 +1090,32 @@ public let contract172 = VersionContract(
 // the s2b fixture of the real 1.7.3 file pins the parsed table.
 private let sharedOptions173 = sharedOptions172
 
+// The 1.7.4 shared set (the real 1.7.4 keg's serve_options.py, diffed against
+// the 1.7.3 tag): the 37 shared flags plus two new ones, appended as every
+// set since 1.4.0 appends its additions — --weights (memory, choices
+// original|auto, default original: the model's files load as stored; auto
+// loads the BF16/F16 projections, experts and output head in the engine-picked
+// form, about half the memory — how 1.7.3 loaded a checkpoint) and
+// --shutdown-timeout (requests, a duration of at most 15s or 0/off, default
+// 5s: on a stop the running requests get to finish while new and waiting ones
+// get 503; the app's own stop waits 30s, so the engine's 15s cap fits inside
+// it). In the engine's file they sit beside their relatives (--weights
+// between --sparse-kv-memory and --kv-format, --shutdown-timeout between
+// --request-timeout and --queue-size — pinned by the fixture). The
+// --activations dict drops its `default="auto"`: the engine default is now
+// PER-FAMILY (its family facts — Inkling-2 bf16, every other model auto),
+// which the contract carries in FamilyOptionFacts.defaultActivations; the
+// OptionDef keeps defValue "auto" (the engine's own words for the other
+// families, and the fallback for an unknown family). Help-only changes
+// elsewhere (--max-cache-disk-writes, --sampling-default docstring) are
+// outside the s2b parser's scope.
+private let sharedOptions174 = sharedOptions173 + [
+    OptionDef(flag: "--weights", key: "weights", kind: .value, group: "memory",
+              defValue: "original", choices: ["original", "auto"]),
+    OptionDef(flag: "--shutdown-timeout", key: "shutdown_timeout", kind: .value,
+              group: "requests", defValue: "5"),
+]
+
 /// 1.7.3: the shared table is 1.7.2's (no new launcher flags — see
 /// sharedOptions173); the family registry and config rules are 1.7.2's. The
 /// per-family facts are the real 1.7.3 keg's install/families.py option_report,
@@ -1121,6 +1156,47 @@ public let contract173 = VersionContract(
     ])
 
 
+// 1.7.4: the shared table adds exactly 2 flags over 1.7.3 — --weights and
+// --shutdown-timeout (see sharedOptions174). The family registry and config
+// rules are 1.7.3's (install/families.py adds no family: the 1.7.4 diff is
+// the per-family sampling/activations report keys and a comment only). The
+// per-family facts are the real 1.7.4 keg's install/families.py
+// option_report, executed against the keg: every 1.7.3 unusable list and
+// context window unchanged (no new needs= facts, no needs= renames), plus the
+// report's new `activations` key — the family's --activations default:
+// Inkling-2-Mini bf16, every other family auto.
+public let contract174 = VersionContract(
+    version: "1.7.4", flavor: .launcher,
+    options: sharedOptions174 + launcherModelOptions150,
+    familyRegistry: contract173.familyRegistry,
+    familyRules: contract173.familyRules,
+    familyOptionFacts: [
+        // The real 1.7.4 keg's install/families.py option_report (executed).
+        "Qwen3.8-27B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--expert-memory", "--sparse-kv-memory"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Qwen3.6-35B-A3B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--disable-ane", "--recalibrate-ane"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Qwen3.5-122B-A10B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--disable-ane", "--recalibrate-ane"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Qwen3.8-Flash-Next": FamilyOptionFacts(
+            unusable: ["--disable-ane", "--recalibrate-ane"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Flint": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--state-format",
+                       "--cached-states", "--reasoning-effort", "--default-reasoning-effort",
+                       "--thinking-token-budget", "--thinking-end-text", "--max-image-pixels",
+                       "--disable-ane", "--recalibrate-ane", "--language-only"],
+            contextTokens: 262144, maxContextTokens: 262144, defaultActivations: "auto"),
+        "Inkling-2-Mini": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--state-format",
+                       "--cached-states", "--thinking-token-budget", "--thinking-end-text",
+                       "--disable-ane", "--recalibrate-ane"],
+            contextTokens: 1010000, maxContextTokens: 1010000, defaultActivations: "bf16"),
+    ])
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1134,6 +1210,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.7.1": contract171,
     "1.7.2": contract172,
     "1.7.3": contract173,
+    "1.7.4": contract174,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the
@@ -1703,7 +1780,14 @@ public func buildArgv(_ contract: VersionContract,
         guard let text = effective else { continue }
         // Omission: equal to the engine default — the engine reads it itself.
         // alwaysEmit bypasses (host/port are always passed, today's behavior).
-        if !opt.alwaysEmit && text == opt.defValue { continue }
+        // 1.7.4: --activations has no static engine default — it is
+        // per-family (the engine's family facts), so omit only against THIS
+        // family's default: an explicit auto on a bf16-default family must
+        // still reach the engine (omitting it would silently run bf16).
+        let engineDefault = opt.key == "activations"
+            ? (facts?.defaultActivations ?? opt.defValue)
+            : opt.defValue
+        if !opt.alwaysEmit && text == engineDefault { continue }
         // Per-family gate: the family's engine cannot take this flag (the
         // kit's families.py report). Drop it — the plan warns, the argv is clean.
         if gated(opt) {
@@ -2014,10 +2098,16 @@ public func modelTickState(model: ProfileModel, version: String?, draftModel: St
     // 1.6.1 per-family facts: the family's unusable launcher flags (the UI
     // hides those option controls; an older contract or unknown family -> []).
     let unusable = family.flatMap { contract.familyOptionFacts?[$0]?.unusable } ?? []
+    // 1.7.4: the family's --activations default (the UI shows it as the
+    // unset display, where it differs from the flag's static defValue — the
+    // engine applies the family's: bf16 for Inkling-2, auto for the rest).
+    // An older contract (no per-family default) or unknown family -> null,
+    // and the UI falls back to the defValue.
+    let defaultActivations: Any = family.flatMap { contract.familyOptionFacts?[$0]?.defaultActivations } ?? NSNull()
     return ["id": model.id ?? NSNull(), "dir": model.dir ?? NSNull(), "source": model.source,
             "kind": kind.rawValue, "eligibility": verdict.verdict.rawValue,
             "eligibility_reason": verdict.reason ?? NSNull(), "drafter": drafter,
-            "unusable_flags": unusable]
+            "unusable_flags": unusable, "default_activations": defaultActivations]
 }
 
 /// The launch result (C3): everything `ServerProc.launch` consumes, + the plan
@@ -3546,7 +3636,9 @@ public func validateConfig(_ doc: ConfigDoc) -> ConfigSaveResult {
             else if let choices = o.choices { valid = choices.contains(text) }
             else if ["max_memory", "max_cache_disk", "max_cache_disk_writes", "max_request_size"].contains(o.key) {
                 valid = text.range(of: "^(auto|off|[0-9]+(?:\\.[0-9]+)?[kKmMgGtT]?[bB]?)$", options: .regularExpression) != nil
-            } else if ["idle_release", "request_timeout"].contains(o.key) {
+            } else if ["idle_release", "request_timeout", "shutdown_timeout"].contains(o.key) {
+                // 1.7.4 --shutdown-timeout rides the duration shape; its 15s
+                // ceiling is the engine's own start-time check (backstop).
                 valid = text.range(of: "^(off|[0-9]+(?:\\.[0-9]+)?[smh]?)$", options: .regularExpression) != nil
             } else if ["max_context", "max_image_pixels", "queue_size", "thinking_token_budget"].contains(o.key) {
                 valid = text == "auto" || text.range(of: "^[0-9]+$", options: .regularExpression) != nil

@@ -227,6 +227,24 @@ The environment variables formerly documented here are retired. Each one maps to
     language-only switch, and the `--mmproj` projector path), and the chat
     template + reasoning-effort pair move to the **MODEL** tab — the API tab
     keeps the request, sampling, and served-name options.
+  - **1.7.4**: adds two launcher flags over 1.7.3. `--weights`
+    (choices `original|auto`, default `original`: the model's files load as
+    stored; `auto` loads the BF16/F16 projections, experts and output head in
+    the engine-picked form, about half the memory — how 1.7.3 loaded a
+    checkpoint) lands in the **MEMORY** tab, and `--shutdown-timeout`
+    (a duration of at most 15s, or `0`/`off`, default `5`: on a stop the
+    running requests get to finish while new and waiting ones get 503) lands
+    in the **API** tab. The static engine default of `--activations` is
+    gone — the default is now PER-FAMILY (the engine's family facts:
+    Inkling-2 `bf16`, every other model `auto`), carried by the contract per
+    family (`FamilyOptionFacts.defaultActivations`, from the executed
+    `option_report`): a launch omits the profile value only against *that
+    family's* default (an explicit `auto` on a `bf16` family is emitted, or
+    the engine would silently run bf16), and the panel shows the family's
+    default as the unset display. `--kv-window-trim` is gone from the 1.7.4
+    CLI (the app never emitted it). All six families' unusable lists and
+    context windows are unchanged from 1.7.3 (the `families.py` diff is the
+    new `activations`/`sampling` report keys and comments only).
   AUTO selects the highest valid installed Homebrew Splash version (numeric
   ordering across Apple-silicon and Intel prefixes). Only models the launcher
   cannot prepare, such as a legacy Splash package, use the module-kit fallback.

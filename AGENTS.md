@@ -35,6 +35,15 @@ dependencies (swiftc + WebKit + Foundation only).
   never an automatic default; MANUAL uses exactly the selected kit. A normal VALID
   cap has no confusing built-against-version annotation. Restart preserves the current plan.
 - **Engine version detected from the kit's `release.json`, never user-set** (D16).
+- **The `--activations` default is per-family (1.7.4+)**: the engine dropped the
+  flag's static default — it applies the family's (Inkling-2 `bf16`, every other
+  model `auto`, from the engine's family facts). The contract carries it per
+  family (`FamilyOptionFacts.defaultActivations`, from the executed
+  `option_report`); `buildArgv` omits a profile value only against *that
+  family's* default (an explicit `auto` on a bf16 family must be emitted, or the
+  engine would silently run bf16); the tick (`modelTickState` →
+  `default_activations`) carries it to the panel, where it shows as the unset
+  display.
 - **Engine upgrades are a diff-driven contract, never a version bump** (D17). When a
   new Splash releases: fetch the real keg **without touching the installed one**
   (`brew fetch splash` → extract the bottle to a temp dir), then diff the *engine
