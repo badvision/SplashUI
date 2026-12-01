@@ -3375,6 +3375,21 @@ do {
                         fileContents: { fsD.fileContents($0) }, listDir: { fsD.listDir($0) })
     check(pD.error != nil && (pD.error ?? "").contains("no model"),
           "planLaunch: no model selected -> a clean error (never a launch attempt)")
+    // (e) a launcher-prepared symlink in the splash folder (model.json + config.json)
+    // must not block launching the HF id on 1.3.1+.
+    var fsE = FakeFS()
+    planKit(fs: &fsE, path: "/kits/kit174", version: "1.7.4")
+    fsE.dir("/splash/models/unsloth", [])
+    fsE.dir("/splash/resolved/abc", ["model.json", "config.json"])
+    fsE.symlinks["/splash/models/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M"] = "/splash/resolved/abc"
+    let cfgE = """
+    {"schema_version":1,"active_profile":"p1","globals":{"host":"127.0.0.1","port":8123,"api_key":"k","web_ui":true,"allowed_hosts":[],"allowed_origins":[],"engine":{"mode":"manual","manual_path":"/kits/kit174","brew":false},"model_folders":[{"id":"splash","path":"/splash/models","source":"auto"}]},"profiles":[{"id":"p1","name":"D","model":{"id":"unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M","dir":null,"source":"hfid"},"options":{},"meta":{}}]}
+    """.data(using: .utf8)!
+    let pE = planLaunch(cfgE, home: "/home",
+                        isDir: { fsE.isDir($0) }, isExecutable: { fsE.isExecutable($0) },
+                        brewKeg: { nil }, kitVersion: { readKitVersion(fs: fsE, kit: $0) },
+                        fileContents: { fsE.fileContents($0) }, listDir: { fsE.listDir($0) })
+    check(pE.error == nil, "planLaunch: splash prepared .resolved assembly symlink does not block HF id launch (got: \(pE.error ?? "ok"))")
 }
 
 // 71. the plan signature (D13): it flips when a field changes the argv/env/workdir

@@ -2336,6 +2336,9 @@ public func planLaunch(_ data: Data,
             let entries = enumerateModels(folder: folder, isDir: isDir,
                                           fileContents: fileContents, listDir: listDir)
             if let e = entries.first(where: { $0.id == id }) {
+                if folder.id == "splash" && e.kind == .assembly && parts.count == 2 {
+                    continue
+                }
                 kind = e.kind
                 if let d = e.dir { selectedDir = d; dir = d }
                 break
