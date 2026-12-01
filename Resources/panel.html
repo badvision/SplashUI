@@ -131,7 +131,8 @@ section::after { content: ""; position: absolute; left: 52px; right: 0; bottom: 
 .panel-header .title { grid-column: 1 / -1; background: var(--blue); color: var(--bg); display: flex; justify-content: center; align-items: center; padding: 5px 102px 0 6px; font-family: var(--display); font-size: clamp(18px, 3.8vw, 25px); font-weight: 700; letter-spacing: .09em; line-height: 1; border-radius: 0 14px 14px 0; white-space: nowrap; overflow: hidden; }
 .panel-header .model { background: var(--peach); color: var(--bg); display: flex; align-items: center; padding: 2px 8px 0; font-size: 11px; line-height: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #btnSettings { position: absolute; right: 10px; top: 4px; width: 56px; height: 20px; padding: 3px 8px 1px; font-size: 12px; background: var(--bg); border-radius: 10px; color: var(--white); display: flex; justify-content: center; align-items: center; }
-#btnClose { position: absolute; right: 72px; top: 4px; width: 24px; height: 20px; padding: 0; font-size: 13px; background: var(--bg); border-radius: 10px; color: var(--white); display: flex; justify-content: center; align-items: center; }
+#btnClose { position: absolute; right: 72px; top: 4px; width: 24px; height: 20px; padding: 0; background: var(--bg); border-radius: 10px; color: var(--white); display: flex; justify-content: center; align-items: center; }
+#btnClose svg { display: block; }
 #btnClose:hover { filter: brightness(1.25); }
 #btnClose:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
 #btnSettings .menu-icon { display: flex; flex-direction: column; gap: 3px; }
@@ -365,7 +366,7 @@ button { font-family: var(--display); text-transform: uppercase; letter-spacing:
   <div class="title" id="hName">Splash interface control</div>
   <div class="model" id="hModel">—</div>
   <div class="pill g" id="statusPill" data-tip="Engine state — DOWN: no server · LAUNCH FAIL: engine could not start (see error below, auto-retries) · LOADING: model loading · PREFILL: prompt being processed · DECODE: generating output · QUEUED: waiting for resources · IDLE: no work · RESTART: app is restarting the server">WAITING</div>
-  <button id="btnClose" aria-label="Close panel" data-tip="Close the panel — the app keeps running in the menu bar">×</button>
+  <button id="btnClose" aria-label="Close panel" data-tip="Close the panel — the app keeps running in the menu bar"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.25 2.25L7.75 7.75M7.75 2.25L2.25 7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   <button id="btnSettings" aria-label="Open Settings" data-tip="Open Settings"><span id="headerMenuIcon" class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span><span id="headerStatusLabel" hidden>Status</span></button>
 </header>
 <main id="statusView" class="screen" aria-label="Status">
