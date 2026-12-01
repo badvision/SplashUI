@@ -937,6 +937,25 @@ do {
     try? FileManager.default.removeItem(atPath: home)
 }
 
+// 16b. isDir follows symlinks: a kit dir reached through a symlink (the
+// splash-m1 "current -> 1.7.1-m1" layout) is a directory; a symlink to a
+// file or a broken link is not.
+do {
+    let base = "/tmp/splashui-isdir-\(ProcessInfo.processInfo.processIdentifier)"
+    try? FileManager.default.removeItem(atPath: base)
+    try FileManager.default.createDirectory(atPath: base + "/real", withIntermediateDirectories: true)
+    try "f".write(toFile: base + "/file", atomically: true, encoding: .utf8)
+    try FileManager.default.createSymbolicLink(atPath: base + "/link-to-dir", withDestinationPath: "real")
+    try FileManager.default.createSymbolicLink(atPath: base + "/link-to-file", withDestinationPath: "file")
+    try FileManager.default.createSymbolicLink(atPath: base + "/broken", withDestinationPath: "missing")
+    check(isDir(base + "/real"), "isDir(fs): a real directory is a directory")
+    check(isDir(base + "/link-to-dir"), "isDir(fs): a symlink to a directory is a directory")
+    check(!isDir(base + "/link-to-file"), "isDir(fs): a symlink to a file is not a directory")
+    check(!isDir(base + "/broken"), "isDir(fs): a broken symlink is not a directory")
+    check(!isDir(base + "/missing"), "isDir(fs): a missing path is not a directory")
+    try? FileManager.default.removeItem(atPath: base)
+}
+
 // ---- first-run seed + startup activation (S1b: D10/D11/D12) ----------------
 
 // 17. firstRunConfig: a Homebrew keg (1.3.1+) -> engine auto + one "Default"
@@ -3356,6 +3375,21 @@ do {
                         fileContents: { fsD.fileContents($0) }, listDir: { fsD.listDir($0) })
     check(pD.error != nil && (pD.error ?? "").contains("no model"),
           "planLaunch: no model selected -> a clean error (never a launch attempt)")
+    // (e) a launcher-prepared symlink in the splash folder (model.json + config.json)
+    // must not block launching the HF id on 1.3.1+.
+    var fsE = FakeFS()
+    planKit(fs: &fsE, path: "/kits/kit174", version: "1.7.4")
+    fsE.dir("/splash/models/unsloth", [])
+    fsE.dir("/splash/resolved/abc", ["model.json", "config.json"])
+    fsE.symlinks["/splash/models/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M"] = "/splash/resolved/abc"
+    let cfgE = """
+    {"schema_version":1,"active_profile":"p1","globals":{"host":"127.0.0.1","port":8123,"api_key":"k","web_ui":true,"allowed_hosts":[],"allowed_origins":[],"engine":{"mode":"manual","manual_path":"/kits/kit174","brew":false},"model_folders":[{"id":"splash","path":"/splash/models","source":"auto"}]},"profiles":[{"id":"p1","name":"D","model":{"id":"unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M","dir":null,"source":"hfid"},"options":{},"meta":{}}]}
+    """.data(using: .utf8)!
+    let pE = planLaunch(cfgE, home: "/home",
+                        isDir: { fsE.isDir($0) }, isExecutable: { fsE.isExecutable($0) },
+                        brewKeg: { nil }, kitVersion: { readKitVersion(fs: fsE, kit: $0) },
+                        fileContents: { fsE.fileContents($0) }, listDir: { fsE.listDir($0) })
+    check(pE.error == nil, "planLaunch: splash prepared .resolved assembly symlink does not block HF id launch (got: \(pE.error ?? "ok"))")
 }
 
 // 71. the plan signature (D13): it flips when a field changes the argv/env/workdir

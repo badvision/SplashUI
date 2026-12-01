@@ -128,9 +128,13 @@ section::after { content: ""; position: absolute; left: 52px; right: 0; bottom: 
 .s7-panel > .section-heading { margin-bottom: 12px; }
 .panel-header { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 100px; grid-template-rows: 28px 28px; gap: 6px; padding-left: 64px; margin-bottom: 8px; height: 62px; flex-shrink: 0; }
 .panel-header::before { content: ""; position: absolute; top: 0; left: 0; width: 64px; height: 62px; border-left: 42px solid var(--blue); border-top: 28px solid var(--blue); border-top-left-radius: 58px 48px; pointer-events: none; }
-.panel-header .title { grid-column: 1 / -1; background: var(--blue); color: var(--bg); display: flex; justify-content: center; align-items: center; padding: 5px 44px 0 4px; font-family: var(--display); font-size: 25px; font-weight: 700; letter-spacing: .12em; line-height: 1; border-radius: 0 14px 14px 0; white-space: nowrap; }
+.panel-header .title { grid-column: 1 / -1; background: var(--blue); color: var(--bg); display: flex; justify-content: center; align-items: center; padding: 5px 102px 0 6px; font-family: var(--display); font-size: clamp(18px, 3.8vw, 25px); font-weight: 700; letter-spacing: .09em; line-height: 1; border-radius: 0 14px 14px 0; white-space: nowrap; overflow: hidden; }
 .panel-header .model { background: var(--peach); color: var(--bg); display: flex; align-items: center; padding: 2px 8px 0; font-size: 11px; line-height: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #btnSettings { position: absolute; right: 10px; top: 4px; width: 56px; height: 20px; padding: 3px 8px 1px; font-size: 12px; background: var(--bg); border-radius: 10px; color: var(--white); display: flex; justify-content: center; align-items: center; }
+#btnClose { position: absolute; right: 72px; top: 4px; width: 24px; height: 20px; padding: 0; background: var(--bg); border-radius: 10px; color: var(--white); display: flex; justify-content: center; align-items: center; }
+#btnClose svg { display: block; }
+#btnClose:hover { filter: brightness(1.25); }
+#btnClose:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
 #btnSettings .menu-icon { display: flex; flex-direction: column; gap: 3px; }
 #btnSettings .menu-icon span { display: block; width: 14px; height: 2px; background: currentColor; }
 .settings-profiles > .s7-navlbl { flex: 0 0 34px; min-height: 0; padding: 10px 0 9px; }
@@ -311,6 +315,8 @@ section::after { content: ""; position: absolute; left: 52px; right: 0; bottom: 
 .btn:hover { filter: brightness(1.13); }
 .btn:active { filter: brightness(.88); }
 .btn:focus-visible { outline: 2px solid var(--white); outline-offset: 3px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn:disabled:hover { filter: none; }
 #footRow1 { gap: 8px; }
 #pidGroup { flex: 1; display: flex; justify-content: center; }
 @keyframes restart-attention { 0%, 49% { background: #ffcc66; color: var(--bg); } 50%, 100% { background: var(--bg); color: #ffcc66; } }
@@ -360,6 +366,7 @@ button { font-family: var(--display); text-transform: uppercase; letter-spacing:
   <div class="title" id="hName">Splash interface control</div>
   <div class="model" id="hModel">—</div>
   <div class="pill g" id="statusPill" data-tip="Engine state — DOWN: no server · LAUNCH FAIL: engine could not start (see error below, auto-retries) · LOADING: model loading · PREFILL: prompt being processed · DECODE: generating output · QUEUED: waiting for resources · IDLE: no work · RESTART: app is restarting the server">WAITING</div>
+  <button id="btnClose" aria-label="Close panel" data-tip="Close the panel — the app keeps running in the menu bar"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.25 2.25L7.75 7.75M7.75 2.25L2.25 7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   <button id="btnSettings" aria-label="Open Settings" data-tip="Open Settings"><span id="headerMenuIcon" class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span><span id="headerStatusLabel" hidden>Status</span></button>
 </header>
 <main id="statusView" class="screen" aria-label="Status">
@@ -786,8 +793,12 @@ function render(){
   ).join("");
 
   // footer (shared by both views)
-  $("pidNum").textContent = S.server && S.server.pid ? S.server.pid : "—";
-  $("envPill").textContent = S.server && S.server.pid ? (S.server.launched_by_app ? "APP-MANAGED" : "EXTERNAL") : "NOT RUNNING";
+  const running = !!(S.server && S.server.pid);
+  $("pidNum").textContent = running ? S.server.pid : "—";
+  $("envPill").textContent = running ? (S.server.launched_by_app ? "APP-MANAGED" : "EXTERNAL") : "NOT RUNNING";
+  // A running engine (app-managed or adopted) makes Start a no-op — gray it out.
+  $("btnStart").disabled = running;
+  $("btnStart").title = running ? "The engine is already running — Stop it first" : "Start the engine with the saved plan";
   $("webUiOpen").hidden = !(S.server && S.server.pid && CF.draft && CF.draft.webUI);
   // Saved plan changes draw attention without reserving another footer row.
   const rr = S.cfg && S.cfg.restart_required === true;
@@ -852,6 +863,7 @@ window.__cfgRevealKey = r => {
   }
 };
 $("btnStart").onclick = () => cmd("start");
+$("btnClose").onclick = () => cmd("close");   // hides the panel; the app stays in the menu bar
 $("btnStop").onclick = () => {
   cmd("stop");
   if (CF.keyRevealed) cfKeyRemask(true);
