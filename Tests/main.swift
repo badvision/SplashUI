@@ -1280,19 +1280,25 @@ do {
     let l = contractFor("1.7.4", registry: launchRegistry)
     check(!l.fallback && l.contract.version == "1.7.4" && l.contract.flavor == .launcher,
           "contractFor: 1.7.4 is an exact launcher contract")
+    let m = contractFor("1.7.5", registry: launchRegistry)
+    check(!m.fallback && m.contract.version == "1.7.5" && m.contract.flavor == .launcher,
+          "contractFor: 1.7.5 is an exact launcher contract")
+    let n = contractFor("1.7.6", registry: launchRegistry)
+    check(!n.fallback && n.contract.version == "1.7.6" && n.contract.flavor == .launcher,
+          "contractFor: 1.7.6 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.7.4) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.7.6) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.7.5", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.7.4",
-          "contractFor: unseen 1.7.5 -> latest authored 1.7.4 + fallback")
+    let newer = contractFor("1.7.7", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.7.6",
+          "contractFor: unseen 1.7.7 -> latest authored 1.7.6 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.7.4",
-          "contractFor: older 1.2.x -> latest authored 1.7.4 + fallback")
+    check(older.fallback == true && older.contract.version == "1.7.6",
+          "contractFor: older 1.2.x -> latest authored 1.7.6 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.7.4",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.7.6",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2002,6 +2008,148 @@ do {
           "1.7.4 Inkling-2-Mini: unset activations -> nothing on argv (the engine applies the family's bf16)")
 }
 
+// 31q. 1.7.5: the shared table adds exactly 1 flag over 1.7.4 —
+// --cache-history-spacing (cache, a token count from 4096 up with a K/M
+// suffix, default 8192, non-default requires the SSD cache); the family
+// registry and config rules are 1.7.4's (install/families.py is
+// byte-identical — the 1.7.5 Ternary Bonsai 2.5 model serves as its
+// Qwen3.8-27B-family cousin, so it needs no new family); the per-family
+// facts are the real 1.7.5 keg's executed option_report: byte-for-byte
+// 1.7.4's.
+do {
+    let c = contract175
+    check(c.options.count == contract174.options.count + 1,
+          "1.7.5 adds exactly 1 option (--cache-history-spacing)")
+    check(Set(c.options.map { $0.flag }).subtracting(contract174.options.map { $0.flag })
+          == ["--cache-history-spacing"],
+          "1.7.5: the new flag is the only addition (the rest is 1.7.4's table)")
+    check(c.option("cache_history_spacing") == OptionDef(flag: "--cache-history-spacing",
+            key: "cache_history_spacing", kind: .value, group: "cache", defValue: "8192",
+            requires: ["max_cache_disk"]),
+          "1.7.5 --cache-history-spacing: cache, engine default 8192, requires the SSD cache")
+    let flags = c.options.map { $0.flag }
+    var expect = contract174.options.map { $0.flag }
+    expect.insert("--cache-history-spacing", at: expect.firstIndex(of: "--model")!)
+    check(flags == expect,
+          "1.7.5: the new flag appends after 1.7.4's shared set, before the model axis (argv order)")
+    check(c.familyRegistry == contract174.familyRegistry,
+          "1.7.5 family registry: 1.7.4's (families.py is byte-identical)")
+    check(c.familyRules == contract174.familyRules,
+          "1.7.5 config rules: 1.7.4's (the model_type values are unchanged)")
+    check(c.familyOptionFacts == contract174.familyOptionFacts,
+          "1.7.5 per-family facts: 1.7.4's (the keg's executed report is byte-for-byte)")
+}
+
+// 31r. 1.7.6: no new shared flags (the serve_options.py diff is the
+// 1010000 -> 1048576 context ceiling and help text only); the family
+// registry and config rules gain the Qwen4-35B-A3B family (model_type
+// "qwen4_moe" — verified against Qwen/Qwen4-35B-A3B and both MLX conversion
+// repos on the Hub; the flat "qwen4_exp" stays Qwen3.8-Flash-Next's); the
+// per-family facts are the real 1.7.6 keg's executed option_report: the six
+// 1.7.5 lists unchanged, plus Qwen4-35B-A3B (block-sparse, a native
+// 1,048,576-token window, --activations defaulting to bf16).
+do {
+    let c = contract176
+    check(c.options == contract175.options,
+          "1.7.6 adds no options (the serve_options.py diff is the ceiling rename and help text)")
+    check(c.familyRegistry == contract175.familyRegistry
+          .merging(["Qwen4-35B-A3B": "RadixArk/Qwen4-35B-A3B-Dflash2"], uniquingKeysWith: { $1 }),
+          "1.7.6 family registry: 1.7.5's + the Qwen4-35B-A3B draft (RadixArk's causal DFlash2)")
+    check(c.familyRules == contract175.familyRules + [
+            FamilyRule(configKey: "model_type", value: "qwen4_moe", family: "Qwen4-35B-A3B")],
+          "1.7.6 config rules: 1.7.5's + qwen4_moe -> Qwen4-35B-A3B")
+    check(deriveFamily(config: #"{"model_type":"qwen4_moe"}"#, contract: c) == "Qwen4-35B-A3B",
+          "1.7.6 deriveFamily: qwen4_moe resolves to Qwen4-35B-A3B")
+    check(deriveFamily(config: #"{"model_type":"qwen4_exp"}"#, contract: c) == "Qwen3.8-Flash-Next",
+          "1.7.6 deriveFamily: the flat qwen4_exp stays Qwen3.8-Flash-Next (the two families are distinct)")
+    let facts = c.familyOptionFacts
+    check(facts != nil && facts!.count == 7, "1.7.6 carries facts for all seven families")
+    for (name, f) in facts! {
+        if name == "Qwen4-35B-A3B" { continue }
+        check(f == contract175.familyOptionFacts![name]!,
+              "1.7.6 \(name): the facts are 1.7.5's (the executed report is unchanged)")
+    }
+    check(facts?["Qwen4-35B-A3B"] == FamilyOptionFacts(
+            unusable: ["--disable-ane", "--recalibrate-ane"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "bf16"),
+          "1.7.6 Qwen4-35B-A3B: the keg's executed report (block-sparse, 1M window, bf16 default)")
+    // The per-family default rides the tick (modelTickState): bf16 for the
+    // Qwen4 config on 1.7.6; null on 1.7.5, where the family is unknown.
+    let q4 = modelTickState(model: ProfileModel(source: "lmstudio", id: "org/q4", dir: "/m/q4"),
+        version: "1.7.6", isDir: { $0 == "/m/q4" },
+        fileContents: { $0 == "/m/q4/config.json" ? #"{"model_type":"qwen4_moe"}"# : nil })
+    check(q4["default_activations"] as? String == "bf16",
+          "1.7.6 tick: the Qwen4-35B-A3B family's --activations default rides the tick as bf16")
+    let q4Old = modelTickState(model: ProfileModel(source: "lmstudio", id: "org/q4", dir: "/m/q4"),
+        version: "1.7.5", isDir: { $0 == "/m/q4" },
+        fileContents: { $0 == "/m/q4/config.json" ? #"{"model_type":"qwen4_moe"}"# : nil })
+    check(q4Old["default_activations"] is NSNull,
+          "1.7.5 tick: a qwen4_moe model has no family in the 1.7.5 contract -> null (the engine decides)")
+}
+
+// 31s. planLaunch 1.7.5/1.7.6: --cache-history-spacing emits ONLY when set
+// (a value equal to the engine default is omitted); a non-default spacing
+// with the SSD cache explicitly off drops with a warning (the engine
+// hard-errors the combo; D4: warn, never block); Qwen4-35B-A3B takes its
+// 1,048,576-token ceiling from the family facts — exactly at the ceiling
+// passes, past it refuses; the bf16 family default applies to
+// --activations as Inkling-2's does.
+do {
+    var fs = FakeFS()
+    planKit(fs: &fs, path: "/brew/1.7.5/libexec", version: "1.7.5")
+    planKit(fs: &fs, path: "/brew/1.7.6/libexec", version: "1.7.6")
+    fs.dir("/models/QwenModel", ["config.json", "model.safetensors"])
+    fs.file("/models/QwenModel/config.json", #"{"model_type":"qwen3_5"}"#)
+    fs.dir("/models/Qwen4Model", ["config.json", "model.safetensors"])
+    fs.file("/models/Qwen4Model/config.json", #"{"model_type":"qwen4_moe"}"#)
+    func plan(_ dir: String, _ ver: String, _ opts: [String: Any]) -> LaunchConfig {
+        let cfg = planCfgJSON(engineMode: "manual", manualPath: "/brew/\(ver)/libexec", port: 8123, key: "k",
+            name: "P", modelId: "owner/model", modelDir: dir, options: opts,
+            modelSource: "lmstudio")
+        return planLaunch(cfg, home: "/home", isDir: { fs.isDir($0) },
+            isExecutable: { fs.isExecutable($0) }, kitVersion: { readKitVersion(fs: fs, kit: $0) },
+            fileContents: { fs.fileContents($0) }, listDir: { fs.listDir($0) })
+    }
+    let none = plan("/models/QwenModel", "1.7.5", [:])
+    check(none.error == nil && none.version == "1.7.5", "1.7.5 plan is healthy (exact contract, no fallback)")
+    check(!none.engineArgs.contains("--cache-history-spacing"), "1.7.5: the spacing flag is absent when unset")
+    let set = plan("/models/QwenModel", "1.7.5", ["cache_history_spacing": "16384"] as [String: Any])
+    check(set.engineArgs.firstIndex(of: "--cache-history-spacing")
+          .map { set.engineArgs[$0 + 1] == "16384" } == true,
+          "1.7.5: --cache-history-spacing 16384 emits when set (the SSD cache is on by default -> requires satisfied)")
+    let atDefault = plan("/models/QwenModel", "1.7.5", ["cache_history_spacing": "8192"] as [String: Any])
+    check(!atDefault.engineArgs.contains("--cache-history-spacing"),
+          "1.7.5: an explicit 8192 == the engine default -> omitted")
+    let ssdOff = plan("/models/QwenModel", "1.7.5",
+                      ["cache_history_spacing": "16384", "max_cache_disk": "0"] as [String: Any])
+    check(!ssdOff.engineArgs.contains("--cache-history-spacing"),
+          "1.7.5: the spacing flag drops with the SSD cache explicitly off (the engine would refuse to start)")
+    check(ssdOff.issues.contains { $0.contains("--cache-history-spacing") },
+          "1.7.5: the drop is a warning naming the flag (D4: warn, never block)")
+    let q4 = plan("/models/Qwen4Model", "1.7.6", [:])
+    check(q4.error == nil && q4.version == "1.7.6", "1.7.6 Qwen4 plan is healthy (family known)")
+    check(!q4.engineArgs.contains("--cache-history-spacing"),
+          "1.7.6: no new flag appears in the unset plan (the 1.7.6 table is 1.7.5's)")
+    let atCeil = plan("/models/Qwen4Model", "1.7.6", ["max_context": "1048576"] as [String: Any])
+    check(atCeil.error == nil
+          && atCeil.engineArgs.firstIndex(of: "--max-context")
+            .map { atCeil.engineArgs[$0 + 1] == "1048576" } == true,
+          "1.7.6 Qwen4: --max-context exactly at the 1,048,576 family ceiling passes and emits")
+    let over = plan("/models/Qwen4Model", "1.7.6", ["max_context": "1050000"] as [String: Any])
+    check(over.error != nil && over.error!.contains("1048576"),
+          "1.7.6 Qwen4: --max-context past the family ceiling refuses the plan")
+    let fnOver = plan("/models/QwenModel", "1.7.6", ["max_context": "1048576"] as [String: Any])
+    check(fnOver.error != nil && fnOver.error!.contains("1010000"),
+          "1.7.6 Qwen3.8-27B: the 1.7.6 engine ceiling does not lift the family's own 1010000 window")
+    let q4Auto = plan("/models/Qwen4Model", "1.7.6", ["activations": "auto"] as [String: Any])
+    check(q4Auto.engineArgs.firstIndex(of: "--activations")
+          .map { q4Auto.engineArgs[$0 + 1] == "auto" } == true,
+          "1.7.6 Qwen4: an explicit --activations auto is EMITTED (the family default is bf16; omitting would silently run bf16)")
+    let q4Bf16 = plan("/models/Qwen4Model", "1.7.6", ["activations": "bf16"] as [String: Any])
+    check(!q4Bf16.engineArgs.contains("--activations"),
+          "1.7.6 Qwen4: an explicit bf16 == the family default -> omitted (the engine reads it itself)")
+}
+
 
 // 32. THE D9(b) HEADLINE ANCHOR (amended per open item 5): with the seeded
 // default config, the 1.3.0 module argv is byte-identical to the golden baseline
@@ -2222,11 +2370,11 @@ do {
 }
 
 // 41. Fallback in the builder: a 1.3.9 kit (no authored contract) runs the latest
-// authored mapping (1.7.4) with fallback = true — the launch proceeds (D3); S7
+// authored mapping (1.7.6) with fallback = true — the launch proceeds (D3); S7
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.7.4", "fallback: a 1.3.9 kit maps to the 1.7.4 contract")
+    check(fallback == true && contract.version == "1.7.6", "fallback: a 1.3.9 kit maps to the 1.7.6 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -6009,6 +6157,27 @@ do {
     for e in r173.options where !changed174.contains(e.flag) {
         check(entry174(e.flag) == e, "s2b parse 1.7.4: \(e.flag) parses unchanged from 1.7.3")
     }
+    let r175 = parseServeOptions(fixtureServeOptions175)
+    check(r175.options.count == 40, "s2b parse: the real 1.7.5 table yields the 40 shared options")
+    check(r175.unrecognized.isEmpty, "s2b parse: no unrecognized blocks in the real 1.7.5 table")
+    check(r175.options.map(\.flag) == inserted(r174.options.map(\.flag), "--cache-history-spacing",
+                                               before: "--persistent-cache"),
+          "s2b parse: the 1.7.5 file order (--cache-history-spacing beside its SSD-cache relatives)")
+    check(r175.options.first { $0.flag == "--cache-history-spacing" } == ServeOptionEntry(
+            flag: "--cache-history-spacing", group: "cache", defaultText: "DEFAULT_CACHE_HISTORY_SPACING"),
+          "s2b parse 1.7.5: --cache-history-spacing (cache; the constant default is symbolic, kept verbatim)")
+    // Every other entry parses exactly as 1.7.4's (the diff's other changes
+    // are the parser refactor and the new cross-check, outside the table).
+    for e in r174.options {
+        check(r175.options.first { $0.flag == e.flag } == e,
+              "s2b parse 1.7.5: \(e.flag) parses unchanged from 1.7.4")
+    }
+    let r176 = parseServeOptions(fixtureServeOptions176)
+    check(r176.options.count == 40, "s2b parse: the real 1.7.6 table yields the 40 shared options (no new flag)")
+    check(r176.unrecognized.isEmpty, "s2b parse: no unrecognized blocks in the real 1.7.6 table")
+    check(r176.options == r175.options,
+          "s2b parse: the 1.7.6 table is 1.7.5's, entry for entry (the diff is the ceiling " +
+          "constant and help strings, which the parser does not read)")
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -6106,6 +6275,21 @@ do {
     check(!d174_173.inSync && d174_173.missingInContract == twoNew174
           && d174_173.missingInKit.isEmpty && d174_173.envSecretMismatches.isEmpty,
           "s2b diff: 1.7.4 table vs the 1.7.3 contract -> exactly the 2 new flags, amber only")
+    let r175d = parseServeOptions(fixtureServeOptions175)
+    let d175_175 = registryDiff(r175d, contract: contract175, version: "1.7.5")
+    check(d175_175.inSync, "s2b diff: the real 1.7.5 table matches the 1.7.5 contract (inSync)")
+    check(d175_175.version == "1.7.5", "s2b diff: the 1.7.5 report carries the kit version")
+    let oneNew175 = ["--cache-history-spacing"]
+    let d175_174 = registryDiff(r175d, contract: contract174, version: "1.7.5")
+    check(!d175_174.inSync && d175_174.missingInContract == oneNew175
+          && d175_174.missingInKit.isEmpty && d175_174.envSecretMismatches.isEmpty,
+          "s2b diff: 1.7.5 table vs the 1.7.4 contract -> exactly the 1 new flag, amber only")
+    let r176d = parseServeOptions(fixtureServeOptions176)
+    let d176_176 = registryDiff(r176d, contract: contract176, version: "1.7.6")
+    check(d176_176.inSync, "s2b diff: the real 1.7.6 table matches the 1.7.6 contract (inSync)")
+    check(d176_176.version == "1.7.6", "s2b diff: the 1.7.6 report carries the kit version")
+    let d176_175 = registryDiff(r176d, contract: contract175, version: "1.7.6")
+    check(d176_175.inSync, "s2b diff: the 1.7.6 table (no new flags) matches the 1.7.5 contract (inSync)")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171
@@ -6792,6 +6976,37 @@ do {
           "1.7.4 save: a duration shape saves (the 15s CEILING is the engine's own start-time backstop, as the other durations' are)")
     check(!validateConfig(docOpt("shutdown_timeout", "15x")).ok, "1.7.4 save: a non-duration shape blocks")
     check(!validateConfig(docOpt("shutdown_timeout", "soon")).ok, "1.7.4 save: garbage blocks")
+}
+
+// 98d. 1.7.5/1.7.6: --cache-history-spacing lands in the CACHE tab as a
+// free-form token count (the engine also takes a K/M suffix; the app accepts
+// the plain form, as --max-context does; the 4K..ceiling range is the
+// engine's own start-time backstop); 1.7.6 adds no options of its own (the
+// Qwen4-35B-A3B family rides the family facts, not the option table).
+do {
+    let defs175 = profileOptionDefinitions(version: "1.7.5")
+    check(defs175.contains { ($0["key"] as? String) == "cache_history_spacing"
+          && ($0["group"] as? String) == "cache" && ($0["default"] as? String) == "8192"
+          && ($0["requires"] as? [String]) == ["max_cache_disk"] },
+          "1.7.5 optdefs: cache-history-spacing lands in the CACHE tab (default 8192, requires the SSD cache)")
+    let defs174 = profileOptionDefinitions(version: "1.7.4")
+    check(!defs174.contains { $0["key"] as? String == "cache_history_spacing" },
+          "1.7.4 optdefs: the 1.7.5 option is absent (versioned registry)")
+    let defs176 = profileOptionDefinitions(version: "1.7.6")
+    check(defs176.map { $0["key"] as? String } == defs175.map { $0["key"] as? String }
+          && defs176.map { $0["flag"] as? String } == defs175.map { $0["flag"] as? String }
+          && defs176.map { $0["group"] as? String } == defs175.map { $0["group"] as? String },
+          "1.7.6 optdefs: the table is 1.7.5's (no new options)")
+    func docOpt(_ key: String, _ value: String) -> ConfigDoc {
+        var d = defaultConfig(home: "/home", now: now)
+        d.profiles[0].options[key] = .string(value)
+        return d
+    }
+    check(validateConfig(docOpt("cache_history_spacing", "16384")).ok, "1.7.5 save: a plain token count saves")
+    check(validateConfig(docOpt("cache_history_spacing", "8192")).ok, "1.7.5 save: the default value saves")
+    check(!validateConfig(docOpt("cache_history_spacing", "auto")).ok, "1.7.5 save: auto is not a value the engine takes")
+    check(!validateConfig(docOpt("cache_history_spacing", "8x")).ok, "1.7.5 save: a non-count shape blocks")
+    check(!validateConfig(docOpt("cache_history_spacing", "soon")).ok, "1.7.5 save: garbage blocks")
 }
 
 // 99. S7 kitArchOS: the kit dir name yields the arch + OS display.

@@ -1197,6 +1197,89 @@ public let contract174 = VersionContract(
             contextTokens: 1010000, maxContextTokens: 1010000, defaultActivations: "bf16"),
     ])
 
+// The 1.7.5 shared set (the real 1.7.5 keg's serve_options.py, diffed against
+// the 1.7.4 keg): the same 39 flags plus one new one, appended as every set
+// since 1.4.0 appends its additions — --cache-history-spacing (cache, a token
+// count from 4096 up with a K/M suffix, default 8192): how far apart the SSD
+// cache writes the points of a conversation's earlier turns once it goes on —
+// a turn regenerated or edited there recomputes from the nearest point
+// written, so a smaller spacing recomputes less and writes more. In the
+// engine's file it sits beside its relatives (between --max-cache-disk-writes
+// and --persistent-cache — pinned by the fixture). The engine's
+// check_serve_arguments hard-errors a NON-DEFAULT spacing with the SSD cache
+// off (--max-cache-disk 0), which the requires list encodes: at its default
+// the flag is omitted from argv anyway, and an explicit "0" is the disabled
+// state. The 1.7.5 file also refactors the --max-context parser into a shared
+// _token_count helper (behavior identical) — no OptionDef change.
+private let sharedOptions175 = sharedOptions174 + [
+    OptionDef(flag: "--cache-history-spacing", key: "cache_history_spacing", kind: .value,
+              group: "cache", defValue: "8192", requires: ["max_cache_disk"]),
+]
+
+// The 1.7.6 shared set: the real 1.7.6 keg's serve_options.py, diffed against
+// the 1.7.5 keg — the SAME 40 flags, no new ones. The file's deltas are a
+// ceiling rename and help text only: MAX_YARN_CONTEXT_TOKENS (1010000) becomes
+// MAX_CONTEXT_TOKENS (1048576) — --max-context and --cache-history-spacing now
+// take up to 1,048,576 tokens (Qwen4-35B-A3B's native window, the most any
+// family serves); --ple-memory's and --sparse-kv-memory's help name both
+// block-sparse families (Qwen3.8-Flash-Next, Qwen4-35B-A3B). No OptionDef
+// change: the per-family ceilings carry the new maximum (Qwen4-35B-A3B's
+// facts say 1048576; the 1.7.5-era families keep 1010000, as the engine
+// reports them).
+private let sharedOptions176 = sharedOptions175
+
+// 1.7.5: the shared table adds exactly 1 flag over 1.7.4 —
+// --cache-history-spacing (see sharedOptions175). The family registry and
+// config rules are 1.7.4's (install/families.py is byte-identical — the
+// 1.7.5 diff is the SSD-cache spacing flag, the prefix-cache release fix,
+// scheduling and engine internals: the new Ternary Bonsai 2.5 27B model
+// serves as its Qwen3.8-27B-family cousin, so it needs no new family). The
+// per-family facts are the real 1.7.5 keg's install/families.py
+// option_report, executed: byte-for-byte 1.7.4's (no new needs= fact, no
+// window/activations change).
+public let contract175 = VersionContract(
+    version: "1.7.5", flavor: .launcher,
+    options: sharedOptions175 + launcherModelOptions150,
+    familyRegistry: contract174.familyRegistry,
+    familyRules: contract174.familyRules,
+    familyOptionFacts: contract174.familyOptionFacts)
+
+// 1.7.6: the shared table is 1.7.5's (no new flags — see sharedOptions176).
+// The family registry and config rules gain the Qwen4-35B-A3B family
+// (install/families.py: ModelFamily "Qwen4-35B-A3B", RadixArk's causal
+// DFlash2 draft, the QWEN chat format, Qwen's sampling): the model's
+// config.json says model_type "qwen4_moe" (verified against
+// Qwen/Qwen4-35B-A3B, mlx-community/Qwen4-35B-A3B-4bit and
+// unsloth/Qwen4-35B-A3B-MLX-4bit on the Hub — all three say qwen4_moe, their
+// text/vision sub-configs qwen4_moe_text / qwen4_moe_vision). The flat
+// "qwen4_exp" value stays Qwen3.8-Flash-Next's — the two families are
+// distinct (that config predates the Qwen4 release). GGUF repos carry no
+// config.json (unsloth's and ggml-org's do not), so a GGUF target is
+// `unknown` at plan time and the engine decides, as for every other GGUF
+// model. The per-family facts are the real 1.7.6 keg's install/families.py
+// option_report, executed: the six 1.7.5 lists unchanged, plus
+// Qwen4-35B-A3B — a block-sparse family (it keeps --ple-memory and
+// --sparse-kv-memory), no ANE pair, a native 1,048,576-token window with no
+// YaRN past it, and its engine-default --activations is bf16 (as Inkling-2's
+// — the int8-activation paths move its next tokens most, so the engine keeps
+// them in bf16 unless --activations says auto). Its Qwen4 chat template
+// takes xhigh|high|low|off alone; the engine renders the other efforts onto
+// that set server-side (medium -> high, max -> xhigh, ...), so the app's
+// fixed 7-way effort choices ride through unchanged.
+public let contract176 = VersionContract(
+    version: "1.7.6", flavor: .launcher,
+    options: sharedOptions176 + launcherModelOptions150,
+    familyRegistry: contract175.familyRegistry
+        .merging(["Qwen4-35B-A3B": "RadixArk/Qwen4-35B-A3B-Dflash2"], uniquingKeysWith: { $1 }),
+    familyRules: contract175.familyRules + [
+        FamilyRule(configKey: "model_type", value: "qwen4_moe", family: "Qwen4-35B-A3B"),
+    ],
+    familyOptionFacts: (contract175.familyOptionFacts ?? [:]).merging(
+        ["Qwen4-35B-A3B": FamilyOptionFacts(
+            unusable: ["--disable-ane", "--recalibrate-ane"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "bf16")],
+        uniquingKeysWith: { $1 }))
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1211,6 +1294,8 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.7.2": contract172,
     "1.7.3": contract173,
     "1.7.4": contract174,
+    "1.7.5": contract175,
+    "1.7.6": contract176,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the
@@ -3645,6 +3730,12 @@ public func validateConfig(_ doc: ConfigDoc) -> ConfigSaveResult {
                 valid = text.range(of: "^(off|[0-9]+(?:\\.[0-9]+)?[smh]?)$", options: .regularExpression) != nil
             } else if ["max_context", "max_image_pixels", "queue_size", "thinking_token_budget"].contains(o.key) {
                 valid = text == "auto" || text.range(of: "^[0-9]+$", options: .regularExpression) != nil
+            } else if o.key == "cache_history_spacing" {
+                // 1.7.5: a plain token count ("auto" is not a value the engine
+                // takes; the engine's start-time parse is the backstop for the
+                // 4K..ceiling range and the K/M suffix, as the other ceilings
+                // are).
+                valid = text.range(of: "^[0-9]+$", options: .regularExpression) != nil
             } else if o.key == "decode_share" { valid = Double(text).map { $0.isFinite && (0...1).contains($0) } ?? false }
             else { valid = value.string != nil }
             if !valid { errors.append("profile \(p.id) option \(o.key): invalid syntax for \(o.flag)") }

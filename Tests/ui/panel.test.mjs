@@ -1012,6 +1012,57 @@ try {
   });
 } finally { v174.close(); }
 
+// ---- 1.7.5: --cache-history-spacing renders contract-driven — a free-form
+// token count in the CACHE tab, the 8192 engine default in the placeholder,
+// disabled while the SSD cache (--max-cache-disk) is off (requires); 1.7.6
+// adds no options of its own (the Qwen4-35B-A3B family rides the family
+// facts, not the option table).
+const DEF_175 = [
+  { key: 'cache_history_spacing', flag: '--cache-history-spacing', kind: 'value', group: 'cache', default: '8192', choices: [], requires: ['max_cache_disk'] }
+];
+const v175 = panel({ optionDefs: [...DEFAULT_DEFS, ...DEF_175] });
+try {
+  const { w, $, flushTimers } = v175;
+  w.showView('settings');
+  check('--cache-history-spacing renders in the CACHE tab as free-form text, 8192 in the placeholder, no reset pill', () => {
+    $('ptabCache').click();
+    const input = $('option-cache_history_spacing');
+    assert.ok(input, 'spacing input exists');
+    assert.ok($('ptabCachePanel').contains(input), 'spacing row is in the cache tab');
+    assert.equal(input.type, 'text', 'a token count is a free-form text field');
+    assert.equal(input.placeholder, '8192', 'the engine default shows where unset');
+    assert.ok(w.document.querySelector('[data-option-reset="cache_history_spacing"]').hidden, 'unset -> no reset pill');
+    assert.equal(input.disabled, false, 'the SSD cache is on (100g) -> the requirement is met');
+  });
+  check('--cache-history-spacing: a typed count round-trips into the saved config and earns a reset pill', () => {
+    $('option-cache_history_spacing').value = '16384';
+    $('option-cache_history_spacing').dispatchEvent(new w.Event('change'));
+    flushTimers();
+    assert.equal(v175.doc().profiles[0].options.cache_history_spacing, '16384');
+    assert.ok(!w.document.querySelector('[data-option-reset="cache_history_spacing"]').hidden, 'set -> reset pill visible');
+  });
+  check('--cache-history-spacing is disabled while the SSD cache is off (requires unmet)', () => {
+    $('ptabCache').click();
+    $('option-max_cache_disk').value = '0';
+    $('option-max_cache_disk').dispatchEvent(new w.Event('change'));
+    flushTimers();
+    assert.equal(w.document.querySelector('[data-option-row="cache_history_spacing"]').classList.contains('unmet'), true,
+      'the row shows the unmet-requires state');
+    assert.equal($('option-cache_history_spacing').disabled, true, 'the input is disabled until the SSD cache is on');
+    $('option-max_cache_disk').value = '100g';
+    $('option-max_cache_disk').dispatchEvent(new w.Event('change'));
+    flushTimers();
+    assert.equal(w.document.querySelector('[data-option-row="cache_history_spacing"]').classList.contains('unmet'), false,
+      'restoring the SSD cache re-enables the row');
+  });
+  check('1.7.5 option set is absent when the contract lacks it (versioned registry)', () => {
+    const old = panel();   // DEFAULT_DEFS = the 1.3.0-era contract: no 1.7.5 rows
+    old.w.showView('settings');
+    assert.equal(old.$('option-cache_history_spacing'), null);
+    old.close();
+  });
+} finally { v175.close(); }
+
 // ---- S7: the model chooser ----
 const chooser = panel();
 try {

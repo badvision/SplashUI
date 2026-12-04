@@ -245,6 +245,44 @@ The environment variables formerly documented here are retired. Each one maps to
     CLI (the app never emitted it). All six families' unusable lists and
     context windows are unchanged from 1.7.3 (the `families.py` diff is the
     new `activations`/`sampling` report keys and comments only).
+  - **1.7.5**: adds one launcher flag over 1.7.4. `--cache-history-spacing`
+    (a token count from 4K up with a K/M suffix, default 8K: how far apart
+    the SSD cache writes the points of a conversation's earlier turns once
+    it goes on — a turn regenerated or edited there recomputes from the
+    nearest point written, so a smaller spacing recomputes less and writes
+    more) lands in the **CACHE** tab as a free-form token count, disabled
+    while the SSD cache (`--max-cache-disk`) is off — the engine's
+    `check_serve_arguments` hard-errors a non-default spacing with the SSD
+    cache off, so the app carries it as a `requires` and drops the flag with
+    a warning rather than letting the engine refuse the start. The app
+    accepts the plain-count form at save time (as `--max-context` does); the
+    4K..ceiling range and the K/M suffix are the engine's own start-time
+    backstop. `install/families.py` is byte-identical to 1.7.4's — the
+    release's new model, Ternary Bonsai 2.5 27B, serves as its
+    Qwen3.8-27B-family cousin, so it needs no new family, and the executed
+    `option_report` is 1.7.4's byte-for-byte. Reviewed and **not** adopted:
+    `SPLASH_DATA_DIR` (moves where the engine stores installed models) —
+    the app reads no `SPLASH_*` environment variables (config.json is the
+    single source of configuration).
+  - **1.7.6**: no new launcher flags — the shared table is 1.7.5's (the real
+    keg's `serve_options.py` differs by a ceiling rename and help text only:
+    `MAX_YARN_CONTEXT_TOKENS` 1010000 becomes `MAX_CONTEXT_TOKENS` 1048576,
+    so `--max-context` and `--cache-history-spacing` take up to 1,048,576
+    tokens). The family table gains a seventh family, **Qwen4-35B-A3B**
+    (RadixArk's causal DFlash2 draft; config.json `model_type` `qwen4_moe`,
+    verified against `Qwen/Qwen4-35B-A3B` and both MLX conversion repos on
+    the Hub — the flat `qwen4_exp` value stays Qwen3.8-Flash-Next's; GGUF
+    repos carry no config.json, so a GGUF target is decided by the engine as
+    for every other GGUF model). Its executed `option_report` facts: a
+    block-sparse family (it keeps `--ple-memory` and `--sparse-kv-memory`),
+    no ANE pair, a native 1,048,576-token window with no YaRN past it, and
+    an engine-default `--activations` of `bf16` (as Inkling-2's — an
+    explicit `auto` is emitted, a set `bf16` omitted). The per-family
+    `--max-context` ceiling carries the new maximum: Qwen4-35B-A3B plans to
+    1048576, the 1.7.5-era families keep their own 1010000 windows. Its
+    Qwen4 chat template takes `xhigh|high|low|off` alone; the engine
+    renders the other efforts onto that set server-side, so the app's
+    7-way effort choices ride through unchanged.
   AUTO selects the highest valid installed Homebrew Splash version (numeric
   ordering across Apple-silicon and Intel prefixes). Only models the launcher
   cannot prepare, such as a legacy Splash package, use the module-kit fallback.
