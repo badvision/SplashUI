@@ -283,6 +283,23 @@ The environment variables formerly documented here are retired. Each one maps to
     Qwen4 chat template takes `xhigh|high|low|off` alone; the engine
     renders the other efforts onto that set server-side, so the app's
     7-way effort choices ride through unchanged.
+  - **1.7.7**: adds one launcher flag over 1.7.6. `--loop-adapter`
+    (requests; a folder holding `loop_adapter_mlx.json` and
+    `.safetensors`, as Looped-Qwen4-35B-A3B ships them) runs the loop it
+    names over a **Qwen4-35B-A3B** target — its middle layers two or three
+    times a token, with the KV and state of each pass — and lands in the
+    **API** tab as a free-form folder path, contract-driven with zero
+    hand-built controls. The engine's own parser validates the folder at
+    start (and refuses an adapter on a non-Qwen4 target: "a loop adapter
+    runs on a Qwen4 target alone"), so the app carries no hand-built
+    validation — a bad folder fails the start recoverably, like any other
+    invalid launch setting (and a GGUF target carries no config.json, so
+    the family is unknown at plan time anyway). `install/families.py` is
+    byte-identical to 1.7.6's — no new family — and the executed
+    `option_report` is 1.7.6's byte-for-byte. The file's other change is
+    the reasoning-effort parser accepting `off` as an alias of `none`
+    (`named_effort` — the Qwen4 template's name for it); the app's
+    7-way effort choices are unchanged and never emit `off`.
   AUTO selects the highest valid installed Homebrew Splash version (numeric
   ordering across Apple-silicon and Intel prefixes). Only models the launcher
   cannot prepare, such as a legacy Splash package, use the module-kit fallback.

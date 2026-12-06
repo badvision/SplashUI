@@ -1063,6 +1063,40 @@ try {
   });
 } finally { v175.close(); }
 
+// ---- 1.7.7: --loop-adapter renders contract-driven — a free-form folder
+// path in the API tab (the requests remap), no engine default (the generic
+// placeholder shows where unset), earning a reset pill when set.
+const DEF_177 = [
+  { key: 'loop_adapter', flag: '--loop-adapter', kind: 'value', group: 'api', default: null, choices: [], requires: [] }
+];
+const v177 = panel({ optionDefs: [...DEFAULT_DEFS, ...DEF_177] });
+try {
+  const { w, $, flushTimers } = v177;
+  w.showView('settings');
+  check('--loop-adapter renders in the API tab as free-form text with the generic placeholder', () => {
+    $('ptabApi').click();
+    const input = $('option-loop_adapter');
+    assert.ok(input, 'adapter input exists');
+    assert.ok($('ptabApiPanel').contains(input), 'adapter row is in the api tab');
+    assert.equal(input.type, 'text', 'a folder path is a free-form text field');
+    assert.equal(input.placeholder, 'engine default', 'no engine default -> the generic placeholder');
+    assert.ok(w.document.querySelector('[data-option-reset="loop_adapter"]').hidden, 'unset -> no reset pill');
+  });
+  check('--loop-adapter: a typed folder round-trips into the saved config and earns a reset pill', () => {
+    $('option-loop_adapter').value = '/models/Looped-Qwen4-35B-A3B';
+    $('option-loop_adapter').dispatchEvent(new w.Event('change'));
+    flushTimers();
+    assert.equal(v177.doc().profiles[0].options.loop_adapter, '/models/Looped-Qwen4-35B-A3B');
+    assert.ok(!w.document.querySelector('[data-option-reset="loop_adapter"]').hidden, 'set -> reset pill visible');
+  });
+  check('1.7.7 option set is absent when the contract lacks it (versioned registry)', () => {
+    const old = panel();   // DEFAULT_DEFS = the 1.3.0-era contract: no 1.7.7 rows
+    old.w.showView('settings');
+    assert.equal(old.$('option-loop_adapter'), null);
+    old.close();
+  });
+} finally { v177.close(); }
+
 // ---- S7: the model chooser ----
 const chooser = panel();
 try {

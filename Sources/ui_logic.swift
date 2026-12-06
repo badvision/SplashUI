@@ -1228,6 +1228,27 @@ private let sharedOptions175 = sharedOptions174 + [
 // reports them).
 private let sharedOptions176 = sharedOptions175
 
+// The 1.7.7 shared set (the real 1.7.7 keg's serve_options.py, diffed against
+// the 1.7.6 keg): the same 40 flags plus one new one, appended as every set
+// since 1.4.0 appends its additions — --loop-adapter (requests, a folder
+// holding loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B
+// ships them, default none): runs the loop it names over a Qwen4-35B-A3B
+// target, its middle layers two or three times a token with the KV and state
+// of each pass. The engine's own parser (parse_loop_adapter) validates the
+// folder at start — a folder without the manifest, or an adapter on a
+// non-Qwen4 target ("a loop adapter runs on a Qwen4 target alone"), fails
+// the start recoverably (the error modal), so the app carries no hand-built
+// validation (and a GGUF target has no config.json, so the family is
+// unknown at plan time anyway). In the engine's file it sits beside its
+// relatives (between --activations and --verify-rows — pinned by the
+// fixture). The file's other deltas are the reasoning-effort parser
+// normalizing "off" to "none" (named_effort — the Qwen4 template's name for
+// it) and their help text: the OptionDefs' choices (the canonical 7
+// efforts) are unchanged, and the app never emits "off".
+private let sharedOptions177 = sharedOptions176 + [
+    OptionDef(flag: "--loop-adapter", key: "loop_adapter", kind: .value, group: "requests"),
+]
+
 // 1.7.5: the shared table adds exactly 1 flag over 1.7.4 —
 // --cache-history-spacing (see sharedOptions175). The family registry and
 // config rules are 1.7.4's (install/families.py is byte-identical — the
@@ -1280,6 +1301,22 @@ public let contract176 = VersionContract(
             contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "bf16")],
         uniquingKeysWith: { $1 }))
 
+// 1.7.7: the shared table adds exactly 1 flag over 1.7.6 — --loop-adapter
+// (see sharedOptions177). The family registry and config rules are 1.7.6's
+// (install/families.py is byte-identical — the 1.7.7 diff is the
+// loop-adapter flag, the reasoning-effort "off" alias, reply-state caching,
+// community-GGUF loading, and the download/serving reliability fixes: no
+// new family). The per-family facts are the real 1.7.7 keg's
+// install/families.py option_report, executed: 1.7.6's byte-for-byte — no
+// needs= fact names --loop-adapter, so it lands in no family's unusable
+// list, and no window/activations change.
+public let contract177 = VersionContract(
+    version: "1.7.7", flavor: .launcher,
+    options: sharedOptions177 + launcherModelOptions150,
+    familyRegistry: contract176.familyRegistry,
+    familyRules: contract176.familyRules,
+    familyOptionFacts: contract176.familyOptionFacts)
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1296,6 +1333,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.7.4": contract174,
     "1.7.5": contract175,
     "1.7.6": contract176,
+    "1.7.7": contract177,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the

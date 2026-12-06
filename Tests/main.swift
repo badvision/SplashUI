@@ -1286,19 +1286,22 @@ do {
     let n = contractFor("1.7.6", registry: launchRegistry)
     check(!n.fallback && n.contract.version == "1.7.6" && n.contract.flavor == .launcher,
           "contractFor: 1.7.6 is an exact launcher contract")
+    let o = contractFor("1.7.7", registry: launchRegistry)
+    check(!o.fallback && o.contract.version == "1.7.7" && o.contract.flavor == .launcher,
+          "contractFor: 1.7.7 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.7.6) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.7.7) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.7.7", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.7.6",
-          "contractFor: unseen 1.7.7 -> latest authored 1.7.6 + fallback")
+    let newer = contractFor("1.7.8", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.7.7",
+          "contractFor: unseen 1.7.8 -> latest authored 1.7.7 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.7.6",
-          "contractFor: older 1.2.x -> latest authored 1.7.6 + fallback")
+    check(older.fallback == true && older.contract.version == "1.7.7",
+          "contractFor: older 1.2.x -> latest authored 1.7.7 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.7.6",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.7.7",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2150,6 +2153,47 @@ do {
           "1.7.6 Qwen4: an explicit bf16 == the family default -> omitted (the engine reads it itself)")
 }
 
+// 31t. 1.7.7: the shared table adds exactly 1 flag over 1.7.6 —
+// --loop-adapter (the requests group: a looped Qwen4 adapter's folder,
+// default None; the engine's parser validates the folder at start, so the
+// app carries no hand-built validation). The family registry and config
+// rules are 1.7.6's (install/families.py is byte-identical — no new
+// family); the per-family facts are the real 1.7.7 keg's executed
+// option_report: 1.7.6's byte-for-byte (no needs= fact names --loop-adapter,
+// so it lands in no family's unusable list). planLaunch: the flag emits
+// ONLY when set (default None -> an unset plan omits it).
+do {
+    let c = contract177
+    check(c.options.count == contract176.options.count + 1
+          && c.options.filter { $0.key != "loop_adapter" } == contract176.options,
+          "1.7.7 adds exactly --loop-adapter over 1.7.6's table")
+    check(c.familyRegistry == contract176.familyRegistry,
+          "1.7.7 family registry: 1.7.6's (families.py is byte-identical)")
+    check(c.familyRules == contract176.familyRules,
+          "1.7.7 config rules: 1.7.6's")
+    check(c.familyOptionFacts == contract176.familyOptionFacts,
+          "1.7.7 per-family facts: 1.7.6's (the keg's executed report is byte-for-byte)")
+    var fs = FakeFS()
+    planKit(fs: &fs, path: "/brew/1.7.7/libexec", version: "1.7.7")
+    fs.dir("/models/Qwen4Model", ["config.json", "model.safetensors"])
+    fs.file("/models/Qwen4Model/config.json", #"{"model_type":"qwen4_moe"}"#)
+    func plan(_ dir: String, _ opts: [String: Any]) -> LaunchConfig {
+        let cfg = planCfgJSON(engineMode: "manual", manualPath: "/brew/1.7.7/libexec", port: 8123, key: "k",
+            name: "P", modelId: "owner/model", modelDir: dir, options: opts,
+            modelSource: "lmstudio")
+        return planLaunch(cfg, home: "/home", isDir: { fs.isDir($0) },
+            isExecutable: { fs.isExecutable($0) }, kitVersion: { readKitVersion(fs: fs, kit: $0) },
+            fileContents: { fs.fileContents($0) }, listDir: { fs.listDir($0) })
+    }
+    let none = plan("/models/Qwen4Model", [:])
+    check(none.error == nil && none.version == "1.7.7", "1.7.7 plan is healthy (exact contract, no fallback)")
+    check(!none.engineArgs.contains("--loop-adapter"), "1.7.7: the adapter flag is absent when unset")
+    let set = plan("/models/Qwen4Model", ["loop_adapter": "/models/Looped-Qwen4-35B-A3B"] as [String: Any])
+    check(set.engineArgs.firstIndex(of: "--loop-adapter")
+          .map { set.engineArgs[$0 + 1] == "/models/Looped-Qwen4-35B-A3B" } == true,
+          "1.7.7: --loop-adapter emits when set (the engine validates the folder at start)")
+}
+
 
 // 32. THE D9(b) HEADLINE ANCHOR (amended per open item 5): with the seeded
 // default config, the 1.3.0 module argv is byte-identical to the golden baseline
@@ -2370,11 +2414,11 @@ do {
 }
 
 // 41. Fallback in the builder: a 1.3.9 kit (no authored contract) runs the latest
-// authored mapping (1.7.6) with fallback = true — the launch proceeds (D3); S7
+// authored mapping (1.7.7) with fallback = true — the launch proceeds (D3); S7
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.7.6", "fallback: a 1.3.9 kit maps to the 1.7.6 contract")
+    check(fallback == true && contract.version == "1.7.7", "fallback: a 1.3.9 kit maps to the 1.7.7 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -6178,6 +6222,22 @@ do {
     check(r176.options == r175.options,
           "s2b parse: the 1.7.6 table is 1.7.5's, entry for entry (the diff is the ceiling " +
           "constant and help strings, which the parser does not read)")
+    let r177 = parseServeOptions(fixtureServeOptions177)
+    check(r177.options.count == 41, "s2b parse: the real 1.7.7 table yields the 41 shared options")
+    check(r177.unrecognized.isEmpty, "s2b parse: no unrecognized blocks in the real 1.7.7 table")
+    check(r177.options.map(\.flag) == inserted(r176.options.map(\.flag), "--loop-adapter",
+                                               before: "--verify-rows"),
+          "s2b parse: the 1.7.7 file order (--loop-adapter beside --activations and --verify-rows)")
+    check(r177.options.first { $0.flag == "--loop-adapter" } == ServeOptionEntry(
+            flag: "--loop-adapter", group: "requests"),
+          "s2b parse 1.7.7: --loop-adapter (requests; the None default -> nil)")
+    // Every other entry parses exactly as 1.7.6's (the diff's other changes
+    // are the effort parser's "off" normalization and help strings, outside
+    // the table).
+    for e in r176.options {
+        check(r177.options.first { $0.flag == e.flag } == e,
+              "s2b parse 1.7.7: \(e.flag) parses unchanged from 1.7.6")
+    }
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -6290,6 +6350,19 @@ do {
     check(d176_176.version == "1.7.6", "s2b diff: the 1.7.6 report carries the kit version")
     let d176_175 = registryDiff(r176d, contract: contract175, version: "1.7.6")
     check(d176_175.inSync, "s2b diff: the 1.7.6 table (no new flags) matches the 1.7.5 contract (inSync)")
+    let r177d = parseServeOptions(fixtureServeOptions177)
+    let d177_177 = registryDiff(r177d, contract: contract177, version: "1.7.7")
+    check(d177_177.inSync, "s2b diff: the real 1.7.7 table matches the 1.7.7 contract (inSync)")
+    check(d177_177.version == "1.7.7", "s2b diff: the 1.7.7 report carries the kit version")
+    let oneNew177 = ["--loop-adapter"]
+    let d177_176 = registryDiff(r177d, contract: contract176, version: "1.7.7")
+    check(!d177_176.inSync && d177_176.missingInContract == oneNew177
+          && d177_176.missingInKit.isEmpty && d177_176.envSecretMismatches.isEmpty,
+          "s2b diff: 1.7.7 table vs the 1.7.6 contract -> exactly the 1 new flag, amber only")
+    let d176_177 = registryDiff(r176d, contract: contract177, version: "1.7.6")
+    check(!d176_177.inSync && d176_177.missingInKit == oneNew177
+          && d176_177.missingInContract.isEmpty,
+          "s2b diff: the 1.7.6 table vs the 1.7.7 contract -> the new flag missingInKit")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171
@@ -7007,6 +7080,24 @@ do {
     check(!validateConfig(docOpt("cache_history_spacing", "auto")).ok, "1.7.5 save: auto is not a value the engine takes")
     check(!validateConfig(docOpt("cache_history_spacing", "8x")).ok, "1.7.5 save: a non-count shape blocks")
     check(!validateConfig(docOpt("cache_history_spacing", "soon")).ok, "1.7.5 save: garbage blocks")
+}
+
+// 98e. 1.7.7: the 1 new option lands in its tab (--loop-adapter in the API
+// tab via the requests remap; a free-form folder path — the engine's
+// start-time parse_loop_adapter is the validator); 1.7.6 lacks it (versioned
+// registry).
+do {
+    let defs177 = profileOptionDefinitions(version: "1.7.7")
+    check(defs177.contains { ($0["key"] as? String) == "loop_adapter"
+          && ($0["flag"] as? String) == "--loop-adapter"
+          && ($0["group"] as? String) == "api" && ($0["default"] as? String) == nil },
+          "1.7.7 optdefs: loop-adapter lands in the API tab (the requests remap, no engine default)")
+    let defs176 = profileOptionDefinitions(version: "1.7.6")
+    check(!defs176.contains { $0["key"] as? String == "loop_adapter" },
+          "1.7.6 optdefs: the 1.7.7 option is absent (versioned registry)")
+    var d = defaultConfig(home: "/home", now: now)
+    d.profiles[0].options["loop_adapter"] = .string("/models/Looped-Qwen4-35B-A3B")
+    check(validateConfig(d).ok, "1.7.7 save: a loop-adapter folder path saves (free-form)")
 }
 
 // 99. S7 kitArchOS: the kit dir name yields the arch + OS display.
