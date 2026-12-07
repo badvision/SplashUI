@@ -1097,6 +1097,38 @@ try {
   });
 } finally { v177.close(); }
 
+// ---- 1.7.8: --strict-thinking renders contract-driven — an ON/OFF toggle
+// in the API tab (the engine's own api group), OFF selected by default
+// (store_true), earning a reset pill when set.
+const DEF_178 = [
+  { key: 'strict_thinking', flag: '--strict-thinking', kind: 'bool', group: 'api', default: 'false', choices: [], requires: [] }
+];
+const v178 = panel({ optionDefs: [...DEFAULT_DEFS, ...DEF_178] });
+try {
+  const { w, $, flushTimers } = v178;
+  w.showView('settings');
+  check('--strict-thinking renders in the API tab as an ON/OFF toggle, OFF selected by default, no reset pill', () => {
+    $('ptabApi').click();
+    const row = w.document.querySelector('[data-option-row="strict_thinking"]');
+    assert.ok(row, 'strict-thinking row exists');
+    assert.ok($('ptabApiPanel').contains(row), 'strict-thinking row is in the api tab');
+    assert.equal(w.document.querySelector('[data-option-choice="strict_thinking"][data-value="false"]').classList.contains('on'), true, 'store_true default off');
+    assert.ok(w.document.querySelector('[data-option-reset="strict_thinking"]').hidden, 'unset -> no reset pill');
+  });
+  check('--strict-thinking: toggling ON round-trips as a boolean and earns a reset pill', () => {
+    w.document.querySelector('[data-option-choice="strict_thinking"][data-value="true"]').click();
+    flushTimers();
+    assert.equal(v178.doc().profiles[0].options.strict_thinking, true);
+    assert.ok(!w.document.querySelector('[data-option-reset="strict_thinking"]').hidden, 'set -> reset pill visible');
+  });
+  check('1.7.8 option set is absent when the contract lacks it (versioned registry)', () => {
+    const old = panel();   // DEFAULT_DEFS = the 1.3.0-era contract: no 1.7.8 rows
+    old.w.showView('settings');
+    assert.equal(old.$('option-strict_thinking'), null);
+    old.close();
+  });
+} finally { v178.close(); }
+
 // ---- S7: the model chooser ----
 const chooser = panel();
 try {

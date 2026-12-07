@@ -1249,6 +1249,29 @@ private let sharedOptions177 = sharedOptions176 + [
     OptionDef(flag: "--loop-adapter", key: "loop_adapter", kind: .value, group: "requests"),
 ]
 
+// The 1.7.8 shared set (the real 1.7.8 keg's serve_options.py, diffed against
+// the 1.7.7 keg): the same 41 flags plus one new one, appended as every set
+// since 1.4.0 appends its additions — --strict-thinking (api, store_true,
+// default False, env SPLASH_STRICT_THINKING): while a request's thinking is
+// open, never end its output on a stop token — some reasoning models end a
+// turn inside their thinking, which leaves an answer of reasoning alone (the
+// release's "finish thinking"). The engine gates it on the
+// prompt_switches_reasoning family fact (needs=), so Flint and Inkling-2-Mini
+// report it unusable and the plan drops it there; the other five families use
+// it. In the engine's file it sits beside its relatives (between
+// --thinking-token-budget and --thinking-end-text — pinned by the fixture).
+// The file's other delta is --loop-adapter: it now takes a Hub repository
+// folder as OWNER/REPO:FOLDER (the launcher downloads it into the Hub cache
+// and starts the server with it as a local folder) beside the local-folder
+// form, and gains needs="loops" — only Qwen4-35B-A3B runs looped passes, so
+// every other family's report lists it unusable (the contract carries that in
+// its facts; the OptionDef is unchanged — a free-form value either way, the
+// engine's start-time parse is the validator).
+private let sharedOptions178 = sharedOptions177 + [
+    OptionDef(flag: "--strict-thinking", key: "strict_thinking", kind: .bool, group: "api",
+              defValue: "false", envVar: "SPLASH_STRICT_THINKING"),
+]
+
 // 1.7.5: the shared table adds exactly 1 flag over 1.7.4 —
 // --cache-history-spacing (see sharedOptions175). The family registry and
 // config rules are 1.7.4's (install/families.py is byte-identical — the
@@ -1317,6 +1340,53 @@ public let contract177 = VersionContract(
     familyRules: contract176.familyRules,
     familyOptionFacts: contract176.familyOptionFacts)
 
+// 1.7.8: the shared table adds exactly 1 flag over 1.7.7 — --strict-thinking
+// (see sharedOptions178). The family registry and config rules are 1.7.7's
+// (install/families.py adds no family — its diff is the new `loops` family
+// fact, True for Qwen4-35B-A3B alone, which the executed report encodes).
+// The per-family facts are the real 1.7.8 keg's install/families.py
+// option_report, executed against the keg (the engine facts from its
+// `families` command): over 1.7.6's lists, --loop-adapter (needs=loops)
+// joined every family's unusable list EXCEPT Qwen4-35B-A3B — the one family
+// whose models run a looped adapter's passes — and --strict-thinking (needs
+// prompt_switches_reasoning) joined Flint's and Inkling-2-Mini's (their chat
+// formats tell the model the effort without switching the reasoning).
+public let contract178 = VersionContract(
+    version: "1.7.8", flavor: .launcher,
+    options: sharedOptions178 + launcherModelOptions150,
+    familyRegistry: contract177.familyRegistry,
+    familyRules: contract177.familyRules,
+    familyOptionFacts: [
+        // The real 1.7.8 keg's install/families.py option_report (executed).
+        "Qwen3.8-27B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--expert-memory", "--sparse-kv-memory", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Qwen3.6-35B-A3B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Qwen3.5-122B-A10B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Qwen3.8-Flash-Next": FamilyOptionFacts(
+            unusable: ["--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto"),
+        "Qwen4-35B-A3B": FamilyOptionFacts(
+            unusable: ["--disable-ane", "--recalibrate-ane"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "bf16"),
+        "Flint": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--state-format",
+                       "--cached-states", "--reasoning-effort", "--default-reasoning-effort",
+                       "--thinking-token-budget", "--strict-thinking", "--thinking-end-text",
+                       "--max-image-pixels", "--disable-ane", "--recalibrate-ane",
+                       "--loop-adapter", "--language-only"],
+            contextTokens: 262144, maxContextTokens: 262144, defaultActivations: "auto"),
+        "Inkling-2-Mini": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--sparse-kv-memory", "--state-format",
+                       "--cached-states", "--thinking-token-budget", "--strict-thinking",
+                       "--thinking-end-text", "--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 1010000, maxContextTokens: 1010000, defaultActivations: "bf16"),
+    ])
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1334,6 +1404,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.7.5": contract175,
     "1.7.6": contract176,
     "1.7.7": contract177,
+    "1.7.8": contract178,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the

@@ -1289,19 +1289,22 @@ do {
     let o = contractFor("1.7.7", registry: launchRegistry)
     check(!o.fallback && o.contract.version == "1.7.7" && o.contract.flavor == .launcher,
           "contractFor: 1.7.7 is an exact launcher contract")
+    let p = contractFor("1.7.8", registry: launchRegistry)
+    check(!p.fallback && p.contract.version == "1.7.8" && p.contract.flavor == .launcher,
+          "contractFor: 1.7.8 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.7.7) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.7.8) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.7.8", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.7.7",
-          "contractFor: unseen 1.7.8 -> latest authored 1.7.7 + fallback")
+    let newer = contractFor("1.7.9", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.7.8",
+          "contractFor: unseen 1.7.9 -> latest authored 1.7.8 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.7.7",
-          "contractFor: older 1.2.x -> latest authored 1.7.7 + fallback")
+    check(older.fallback == true && older.contract.version == "1.7.8",
+          "contractFor: older 1.2.x -> latest authored 1.7.8 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.7.7",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.7.8",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2194,6 +2197,81 @@ do {
           "1.7.7: --loop-adapter emits when set (the engine validates the folder at start)")
 }
 
+// 31u. 1.7.8: the shared table adds exactly 1 flag over 1.7.7 —
+// --strict-thinking (the api group: store_true, default off — the
+// release's "finish thinking": while a request's thinking is open, never
+// end its output on a stop token). The family registry and config rules
+// are 1.7.7's (install/families.py adds no family — its diff is the new
+// `loops` fact, True for Qwen4-35B-A3B alone). The per-family facts are
+// the real 1.7.8 keg's executed option_report: --loop-adapter (needs=loops)
+// joins every family's unusable list EXCEPT Qwen4-35B-A3B, and
+// --strict-thinking (needs prompt_switches_reasoning) joins Flint's and
+// Inkling-2-Mini's. planLaunch: the flag emits ONLY when set; the gates
+// drop it (and a loop adapter on a non-Qwen4 target) with warnings.
+do {
+    let c = contract178
+    check(c.options.count == contract177.options.count + 1
+          && c.options.filter { $0.key != "strict_thinking" } == contract177.options,
+          "1.7.8 adds exactly --strict-thinking over 1.7.7's table")
+    check(c.familyRegistry == contract177.familyRegistry,
+          "1.7.8 family registry: 1.7.7's (families.py adds no family)")
+    check(c.familyRules == contract177.familyRules,
+          "1.7.8 config rules: 1.7.7's")
+    let facts = c.familyOptionFacts!
+    check(facts.count == 7, "1.7.8 facts: the seven families")
+    check(facts["Qwen4-35B-A3B"]?.unusable == ["--disable-ane", "--recalibrate-ane"],
+          "1.7.8 facts: Qwen4-35B-A3B keeps loops (its report lists no new unusable flag)")
+    for f in ["Qwen3.8-27B", "Qwen3.6-35B-A3B", "Qwen3.5-122B-A10B", "Qwen3.8-Flash-Next"] {
+        check(facts[f]?.unusable.contains("--loop-adapter") == true,
+              "1.7.8 facts: \(f) cannot run a loop adapter (needs=loops)")
+        check(facts[f]?.unusable.contains("--strict-thinking") != true,
+              "1.7.8 facts: \(f) uses --strict-thinking (prompt_switches_reasoning)")
+    }
+    for f in ["Flint", "Inkling-2-Mini"] {
+        check(facts[f]?.unusable.contains("--loop-adapter") == true
+              && facts[f]?.unusable.contains("--strict-thinking") == true,
+              "1.7.8 facts: \(f) takes neither --loop-adapter nor --strict-thinking")
+    }
+    var fs = FakeFS()
+    planKit(fs: &fs, path: "/brew/1.7.8/libexec", version: "1.7.8")
+    fs.dir("/models/Qwen4Model", ["config.json", "model.safetensors"])
+    fs.file("/models/Qwen4Model/config.json", #"{"model_type":"qwen4_moe"}"#)
+    fs.dir("/models/Qwen27B", ["config.json", "model.safetensors"])
+    fs.file("/models/Qwen27B/config.json", #"{"model_type":"qwen3_5"}"#)
+    fs.dir("/models/FlintModel", ["config.json", "model.safetensors"])
+    fs.file("/models/FlintModel/config.json", #"{"model_type":"flint"}"#)
+    func plan(_ dir: String, _ opts: [String: Any]) -> LaunchConfig {
+        let cfg = planCfgJSON(engineMode: "manual", manualPath: "/brew/1.7.8/libexec", port: 8123, key: "k",
+            name: "P", modelId: "owner/model", modelDir: dir, options: opts,
+            modelSource: "lmstudio")
+        return planLaunch(cfg, home: "/home", isDir: { fs.isDir($0) },
+            isExecutable: { fs.isExecutable($0) }, kitVersion: { readKitVersion(fs: fs, kit: $0) },
+            fileContents: { fs.fileContents($0) }, listDir: { fs.listDir($0) })
+    }
+    let none = plan("/models/Qwen4Model", [:])
+    check(none.error == nil && none.version == "1.7.8", "1.7.8 plan is healthy (exact contract, no fallback)")
+    check(!none.engineArgs.contains("--strict-thinking"), "1.7.8: the flag is absent when unset (default off)")
+    let on = plan("/models/Qwen4Model", ["strict_thinking": true] as [String: Any])
+    check(on.engineArgs.contains("--strict-thinking"),
+          "1.7.8: --strict-thinking emits bare when set (store_true)")
+    let off = plan("/models/Qwen4Model", ["strict_thinking": false] as [String: Any])
+    check(!off.engineArgs.contains("--strict-thinking"),
+          "1.7.8: an explicit false == the engine default -> omitted")
+    let hub = plan("/models/Qwen4Model",
+                   ["loop_adapter": "sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2"] as [String: Any])
+    check(hub.engineArgs.firstIndex(of: "--loop-adapter")
+          .map { hub.engineArgs[$0 + 1] == "sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2" } == true,
+          "1.7.8: a Hub-repository adapter value emits on Qwen4 (the launcher downloads it at start)")
+    let gated = plan("/models/Qwen27B", ["loop_adapter": "/models/Looped"] as [String: Any])
+    check(!gated.engineArgs.contains("--loop-adapter")
+          && gated.issues.contains { $0.contains("--loop-adapter") },
+          "1.7.8: the adapter is dropped for a non-Qwen4 family (needs=loops, warn)")
+    let flint = plan("/models/FlintModel", ["strict_thinking": true] as [String: Any])
+    check(!flint.engineArgs.contains("--strict-thinking")
+          && flint.issues.contains { $0.contains("--strict-thinking") },
+          "1.7.8: --strict-thinking is dropped for Flint (needs=prompt_switches_reasoning, warn)")
+}
+
 
 // 32. THE D9(b) HEADLINE ANCHOR (amended per open item 5): with the seeded
 // default config, the 1.3.0 module argv is byte-identical to the golden baseline
@@ -2414,11 +2492,11 @@ do {
 }
 
 // 41. Fallback in the builder: a 1.3.9 kit (no authored contract) runs the latest
-// authored mapping (1.7.7) with fallback = true — the launch proceeds (D3); S7
+// authored mapping (1.7.8) with fallback = true — the launch proceeds (D3); S7
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.7.7", "fallback: a 1.3.9 kit maps to the 1.7.7 contract")
+    check(fallback == true && contract.version == "1.7.8", "fallback: a 1.3.9 kit maps to the 1.7.8 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -6238,6 +6316,23 @@ do {
         check(r177.options.first { $0.flag == e.flag } == e,
               "s2b parse 1.7.7: \(e.flag) parses unchanged from 1.7.6")
     }
+    let r178 = parseServeOptions(fixtureServeOptions178)
+    check(r178.options.count == 42, "s2b parse: the real 1.7.8 table yields the 42 shared options")
+    check(r178.unrecognized.isEmpty, "s2b parse: no unrecognized blocks in the real 1.7.8 table")
+    check(r178.options.map(\.flag) == inserted(r177.options.map(\.flag), "--strict-thinking",
+                                               before: "--thinking-end-text"),
+          "s2b parse: the 1.7.8 file order (--strict-thinking beside --thinking-token-budget and --thinking-end-text)")
+    check(r178.options.first { $0.flag == "--strict-thinking" } == ServeOptionEntry(
+            flag: "--strict-thinking", group: "api", env: "SPLASH_STRICT_THINKING",
+            action: "store_true", defaultText: "false"),
+          "s2b parse 1.7.8: --strict-thinking (api; store_true, default false, env SPLASH_STRICT_THINKING)")
+    // Every other entry parses exactly as 1.7.7's (the diff's other changes
+    // are the --loop-adapter parser's Hub-repository form, its needs="loops"
+    // and help strings — all outside the parsed fields).
+    for e in r177.options {
+        check(r178.options.first { $0.flag == e.flag } == e,
+              "s2b parse 1.7.8: \(e.flag) parses unchanged from 1.7.7")
+    }
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -6363,6 +6458,19 @@ do {
     check(!d176_177.inSync && d176_177.missingInKit == oneNew177
           && d176_177.missingInContract.isEmpty,
           "s2b diff: the 1.7.6 table vs the 1.7.7 contract -> the new flag missingInKit")
+    let r178d = parseServeOptions(fixtureServeOptions178)
+    let d178_178 = registryDiff(r178d, contract: contract178, version: "1.7.8")
+    check(d178_178.inSync, "s2b diff: the real 1.7.8 table matches the 1.7.8 contract (inSync)")
+    check(d178_178.version == "1.7.8", "s2b diff: the 1.7.8 report carries the kit version")
+    let oneNew178 = ["--strict-thinking"]
+    let d178_177 = registryDiff(r178d, contract: contract177, version: "1.7.8")
+    check(!d178_177.inSync && d178_177.missingInContract == oneNew178
+          && d178_177.missingInKit.isEmpty && d178_177.envSecretMismatches.isEmpty,
+          "s2b diff: 1.7.8 table vs the 1.7.7 contract -> exactly the 1 new flag, amber only")
+    let d177_178 = registryDiff(r177d, contract: contract178, version: "1.7.7")
+    check(!d177_178.inSync && d177_178.missingInKit == oneNew178
+          && d177_178.missingInContract.isEmpty,
+          "s2b diff: the 1.7.7 table vs the 1.7.8 contract -> the new flag missingInKit")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171
@@ -7098,6 +7206,24 @@ do {
     var d = defaultConfig(home: "/home", now: now)
     d.profiles[0].options["loop_adapter"] = .string("/models/Looped-Qwen4-35B-A3B")
     check(validateConfig(d).ok, "1.7.7 save: a loop-adapter folder path saves (free-form)")
+}
+
+// 98f. 1.7.8: the 1 new option lands in its tab (--strict-thinking in the API
+// tab — the engine's own api group; a store_true bool renders as the ON/OFF
+// segmented control); 1.7.7 lacks it (versioned registry).
+do {
+    let defs178 = profileOptionDefinitions(version: "1.7.8")
+    check(defs178.contains { ($0["key"] as? String) == "strict_thinking"
+          && ($0["flag"] as? String) == "--strict-thinking"
+          && ($0["group"] as? String) == "api" && ($0["kind"] as? String) == "bool"
+          && ($0["default"] as? String) == "false" },
+          "1.7.8 optdefs: strict-thinking lands in the API tab (the engine's group, default off)")
+    let defs177 = profileOptionDefinitions(version: "1.7.7")
+    check(!defs177.contains { $0["key"] as? String == "strict_thinking" },
+          "1.7.7 optdefs: the 1.7.8 option is absent (versioned registry)")
+    var d = defaultConfig(home: "/home", now: now)
+    d.profiles[0].options["strict_thinking"] = .bool(true)
+    check(validateConfig(d).ok, "1.7.8 save: a strict-thinking bool saves")
 }
 
 // 99. S7 kitArchOS: the kit dir name yields the arch + OS display.

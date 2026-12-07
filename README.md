@@ -300,6 +300,27 @@ The environment variables formerly documented here are retired. Each one maps to
     the reasoning-effort parser accepting `off` as an alias of `none`
     (`named_effort` — the Qwen4 template's name for it); the app's
     7-way effort choices are unchanged and never emit `off`.
+  - **1.7.8**: adds one launcher flag over 1.7.7. `--strict-thinking`
+    (api; store_true, default off, env `SPLASH_STRICT_THINKING`) — the
+    release's "finish thinking": while a request's thinking is open, never
+    end its output on a stop token (some reasoning models end a turn inside
+    their thinking, which leaves an answer of reasoning alone) — and lands
+    in the **API** tab as an ON/OFF toggle, contract-driven with zero
+    hand-built controls, emitted only when set. The engine gates it on the
+    `prompt_switches_reasoning` family fact, so 1.7.8's executed
+    `option_report` makes it unusable for **Flint** and **Inkling-2-Mini**
+    (their chat formats tell the model the effort without switching the
+    reasoning) and the plan drops it there with a warning.
+    `--loop-adapter` gains a Hub-repository form (`OWNER/REPO:FOLDER`, e.g.
+    `sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2` — the launcher
+    downloads it into the Hub cache and serves it as a local folder) beside
+    the local-folder form, and `needs=loops`: only **Qwen4-35B-A3B** runs
+    looped passes, so the report lists it unusable for every other family
+    (the contract carries the executed lists). `install/families.py` adds
+    no family — its diff is the new `loops` fact, True for Qwen4-35B-A3B
+    alone. Nothing else on the new CLI surface to adopt (the rest of the
+    release is the concurrent-Inkling crash fix, chat/streaming fixes, and
+    download/serving reliability).
   AUTO selects the highest valid installed Homebrew Splash version (numeric
   ordering across Apple-silicon and Intel prefixes). Only models the launcher
   cannot prepare, such as a legacy Splash package, use the module-kit fallback.
