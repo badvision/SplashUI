@@ -1292,19 +1292,22 @@ do {
     let p = contractFor("1.7.8", registry: launchRegistry)
     check(!p.fallback && p.contract.version == "1.7.8" && p.contract.flavor == .launcher,
           "contractFor: 1.7.8 is an exact launcher contract")
+    let q = contractFor("1.8.0", registry: launchRegistry)
+    check(!q.fallback && q.contract.version == "1.8.0" && q.contract.flavor == .launcher,
+          "contractFor: 1.8.0 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.7.8) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.8.0) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.7.9", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.7.8",
-          "contractFor: unseen 1.7.9 -> latest authored 1.7.8 + fallback")
+    let newer = contractFor("1.8.1", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.8.0",
+          "contractFor: unseen 1.8.1 -> latest authored 1.8.0 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.7.8",
-          "contractFor: older 1.2.x -> latest authored 1.7.8 + fallback")
+    check(older.fallback == true && older.contract.version == "1.8.0",
+          "contractFor: older 1.2.x -> latest authored 1.8.0 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.7.8",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.8.0",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2272,6 +2275,56 @@ do {
           "1.7.8: --strict-thinking is dropped for Flint (needs=prompt_switches_reasoning, warn)")
 }
 
+// 1.8.0 upgrade edges: opt-in PLE, family-limited KV, and self-opened thinking.
+do {
+    let model = ProfileModel(source: "hfid", id: "owner/model")
+    let globals = GlobalCfg(port: 8123, apiKey: "k")
+    func build(_ family: String?, _ values: [String: JSONValue] = [:],
+               contract: VersionContract = contract180) -> (args: [String], env: [String: String], issues: [ArgvIssue]) {
+        buildArgv(contract, profileValues: values, model: model, globals: globals, family: family)
+    }
+    for contract in [contract178, contract180] {
+        let unset = build("Qwen4-35B-A3B", contract: contract)
+        check(!unset.args.contains("--activations") && !unset.args.contains("--disable-ane") &&
+              contract.familyOptionFacts?["Qwen4-35B-A3B"]?.defaultActivations == "bf16",
+              "\(contract.version) Qwen4: unset activations uses family bf16 and ANE stays enabled")
+        let auto = build("Qwen4-35B-A3B", ["activations": .string("auto")], contract: contract)
+        check(auto.args.firstIndex(of: "--activations").map { auto.args[$0 + 1] == "auto" } == true,
+              "\(contract.version) Qwen4: explicit auto is emitted against family bf16")
+    }
+    let defaults = build("Qwen4-35B-A3B")
+    check(!defaults.args.contains("--ple-file-cache") && !defaults.args.contains("--kv-format"),
+          "1.8.0: PLE caching stays off and KV stays int8 when unset")
+    let ple = build("Qwen4-35B-A3B", ["ple_file_cache": .string("on"), "kv_format": .string("nvfp4")])
+    check(ple.issues.isEmpty && ple.args.contains("--ple-file-cache") && ple.args.contains("nvfp4"),
+          "1.8.0 Qwen4: opt-in PLE and trained NVFP4 KV reach the engine")
+    let noPLE = build("Qwen3.8-27B", ["ple_file_cache": .string("on")])
+    check(!noPLE.args.contains("--ple-file-cache") && noPLE.issues.contains { $0.message.contains("--ple-file-cache") },
+          "1.8.0 dense family: unusable PLE cache drops with a warning")
+    for family in ["Flint", "Inkling-2-Mini"] {
+        let thinking = build(family, ["thinking_token_budget": .number(4096),
+            "thinking_end_text": .string("Answer now</think>"), "strict_thinking": .bool(true)])
+        check(thinking.args.contains("--thinking-token-budget") && thinking.args.contains("--thinking-end-text") &&
+              !thinking.args.contains("--strict-thinking"),
+              "1.8.0 \(family): thinking budget/end text work, strict-thinking stays gated")
+    }
+    let wrongFamily = build("Inkling-2-Mini", ["kv_format": .string("nvfp4")])
+    check(wrongFamily.issues.contains { $0.severity == .error && $0.message.contains("--kv-format nvfp4") },
+          "1.8.0: NVFP4 on a known non-Qwen4 family is an actionable preflight refusal")
+    let old = build("Qwen4-35B-A3B", ["kv_format": .string("nvfp4")], contract: contract178)
+    check(old.issues.contains { $0.severity == .error }, "1.7.8: a newly saved NVFP4 selection cannot reach the older engine")
+    check(build(nil, ["kv_format": .string("nvfp4")]).issues.isEmpty,
+          "1.8.0: unknown GGUF family is decided by the engine, never guessed from its repo name")
+    let tick = modelTickState(model: ProfileModel(source: "lmstudio", id: "owner/qwen4", dir: "/model"),
+        version: "1.8.0", isDir: { $0 == "/model" },
+        fileContents: { $0 == "/model/config.json" ? #"{"model_type":"qwen4_moe"}"# : nil })
+    check(tick["default_activations"] as? String == "bf16" && tick["kv_formats"] as? [String] == ["int8", "bf16", "nvfp4"] &&
+          (tick["drafter"] as? String)?.contains("incoai/Qwen4-35B-A3B-DFlash2") == true,
+          "1.8.0 Qwen4 tick: bf16 default, family KV choices and new draft reach the settings panel")
+    check(contract180.familyRules == contract178.familyRules,
+          "1.8.0: no new model_type rule is invented")
+}
+
 
 // 32. THE D9(b) HEADLINE ANCHOR (amended per open item 5): with the seeded
 // default config, the 1.3.0 module argv is byte-identical to the golden baseline
@@ -2492,11 +2545,11 @@ do {
 }
 
 // 41. Fallback in the builder: a 1.3.9 kit (no authored contract) runs the latest
-// authored mapping (1.7.8) with fallback = true — the launch proceeds (D3); S7
+// authored mapping (1.8.0) with fallback = true — the launch proceeds (D3); S7
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.7.8", "fallback: a 1.3.9 kit maps to the 1.7.8 contract")
+    check(fallback == true && contract.version == "1.8.0", "fallback: a 1.3.9 kit maps to the 1.8.0 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -3483,6 +3536,118 @@ do {
           "GGUF-only target plus BF16 mmproj cache: capable 1.3.2 launcher offline without variant or config.json")
     check(plan(false).error?.contains("does not support GGUF targets") == true,
           "GGUF-only cache: older engine gets accurate GGUF capability refusal")
+}
+
+// A cached Hub GGUF variant is under its variant-named folder. Keep it on the
+// launcher's by-ID path (not --model-dir at the snapshot root), even when the
+// selected profile still points at Splash's older local assembly.
+do {
+    var fs = FakeFS()
+    let id = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+    let repo = "/home/.cache/huggingface/hub/models--unsloth--Qwen4-35B-A3B-GGUF"
+    let snapshot = repo + "/snapshots/rev"
+    let assembly = "/models/splash/Qwen4-35B-A3B-GGUF"
+    planKit(fs: &fs, path: "/brew/1.7.8/libexec", version: "1.7.8")
+    fs.file("/brew/1.7.8/libexec/install/upstream.py", "def _gguf_target(")
+    fs.file(repo + "/refs/main", "rev")
+    fs.dir(snapshot, ["mmproj-BF16.gguf", "UD-Q4_K_M/"])
+    fs.dir(snapshot + "/UD-Q4_K_M", [
+        "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+        "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+    ])
+    fs.dir(assembly, ["model.json", "config.json", "draft/", "target/", "vision/"])
+    fs.file(assembly + "/model.json", "{}")
+    fs.file(assembly + "/config.json", #"{"model_type":"qwen4_moe"}"#)
+    func plan(_ source: String, _ modelDir: String) -> LaunchConfig {
+        let cfg = planCfgJSON(engineMode: "manual", manualPath: "/brew/1.7.8/libexec", port: 8123,
+            key: "k", name: "Qwen4", modelId: id, modelDir: modelDir,
+            options: ["offline": true], modelSource: source)
+        return planLaunch(cfg, home: "/home", isDir: { fs.isDir($0) },
+            isExecutable: { fs.isExecutable($0) }, kitVersion: { readKitVersion(fs: fs, kit: $0) },
+            fileContents: { fs.fileContents($0) }, listDir: { fs.listDir($0) })
+    }
+    let splashAssembly = plan("splash", assembly)
+    check(splashAssembly.error == nil && splashAssembly.modelDir == snapshot &&
+          splashAssembly.engineArgs.prefix(5) == ["-u", "install/launcher.py", "serve", "--model", id] &&
+          !splashAssembly.engineArgs.contains("--model-dir") &&
+          splashAssembly.engineArgs.contains("--offline") &&
+          splashAssembly.engineEnv["HF_HUB_OFFLINE"] == "1",
+          "1.7.8 cached variant: a Splash assembly resolves to the complete Hub snapshot and launches by ID offline")
+    let hubSnapshot = plan("hfhub", snapshot)
+    check(hubSnapshot.error == nil && !hubSnapshot.engineArgs.contains("--model-dir") &&
+          hubSnapshot.modelDir == snapshot,
+          "1.7.8 cached variant: a nested GGUF snapshot is not misclassified as a local model directory")
+}
+
+// Upgrade regression: the active cached GGUF variant keeps the by-ID/offline
+// path on 1.8.0, with its original profile and explicit online override intact.
+do {
+    var fs = FakeFS()
+    let id = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+    let repo = "/home/.cache/huggingface/hub/models--unsloth--Qwen4-35B-A3B-GGUF"
+    let snapshot = repo + "/snapshots/rev"
+    let assembly = "/models/splash/Qwen4-35B-A3B-GGUF"
+    planKit(fs: &fs, path: "/brew/1.8.0/libexec", version: "1.8.0")
+    fs.file("/brew/1.8.0/libexec/install/upstream.py", "def _gguf_target(")
+    fs.file(repo + "/refs/main", "rev")
+    fs.dir(snapshot, ["mmproj-BF16.gguf", "UD-Q4_K_M/"])
+    fs.dir(snapshot + "/UD-Q4_K_M", ["Qwen4-UD-Q4_K_M-00001-of-00002.gguf", "Qwen4-UD-Q4_K_M-00002-of-00002.gguf"])
+    fs.dir(assembly, ["model.json", "config.json", "target/", "draft/"])
+    fs.file(assembly + "/model.json", "{}")
+    fs.file(assembly + "/config.json", #"{"model_type":"qwen4_moe"}"#)
+    func plan(_ offline: Bool) -> LaunchConfig {
+        let cfg = planCfgJSON(engineMode: "manual", manualPath: "/brew/1.8.0/libexec", port: 8123,
+            key: "k", name: "Qwen4 4-bit", modelId: id, modelDir: assembly,
+            options: ["offline": offline], modelSource: "splash")
+        return planLaunch(cfg, home: "/home", isDir: { fs.isDir($0) },
+            isExecutable: { fs.isExecutable($0) }, kitVersion: { readKitVersion(fs: fs, kit: $0) },
+            fileContents: { fs.fileContents($0) }, listDir: { fs.listDir($0) })
+    }
+    let current = plan(true)
+    check(current.error == nil && current.version == "1.8.0" && !current.mappingFallback &&
+          current.profileName == "Qwen4 4-bit" && current.modelId == id && current.modelDir == snapshot &&
+          current.engineArgs.prefix(5) == ["-u", "install/launcher.py", "serve", "--model", id] &&
+          !current.engineArgs.contains("--model-dir") && current.engineArgs.contains("--offline") &&
+          current.engineEnv["HF_HUB_OFFLINE"] == "1" && !current.engineArgs.contains("--disable-ane"),
+          "1.8.0 upgrade: current cached GGUF profile/model launches offline by exact variant, not as snapshot root")
+    let online = plan(false)
+    check(online.error == nil && online.modelId == id && !online.engineArgs.contains("--offline") &&
+          online.engineEnv["HF_HUB_OFFLINE"] == nil,
+          "1.8.0 cached GGUF: explicit offline false remains authoritative")
+}
+
+// A flattened MLX cache must retain a complete former Qwen4 draft under its
+// actual repo name; a partially downloaded new default cannot mask it offline.
+do {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("splash180-draft-" + UUID().uuidString).path
+    defer { try? fm.removeItem(atPath: home) }
+    let id = "owner/Qwen4"
+    let cache = home + "/.cache/huggingface/hub"
+    let target = cache + "/models--owner--Qwen4/snapshots/rev"
+    let former = cache + "/models--RadixArk--Qwen4-35B-A3B-Dflash2"
+    let current = cache + "/models--incoai--Qwen4-35B-A3B-DFlash2"
+    for repo in [cache + "/models--owner--Qwen4", former, current] {
+        try! fm.createDirectory(atPath: repo + "/snapshots/rev", withIntermediateDirectories: true)
+        try! fm.createDirectory(atPath: repo + "/refs", withIntermediateDirectories: true)
+        try! "rev".write(toFile: repo + "/refs/main", atomically: true, encoding: .utf8)
+    }
+    try! fm.createDirectory(atPath: target + "/nested", withIntermediateDirectories: true)
+    for path in [target + "/nested/weights.safetensors", target + "/tokenizer.json", target + "/tokenizer_config.json",
+                 former + "/snapshots/rev/config.json", former + "/snapshots/rev/model.safetensors",
+                 current + "/snapshots/rev/config.json"] {
+        try! "{}".write(toFile: path, atomically: true, encoding: .utf8)
+    }
+    try! #"{"model_type":"qwen4_moe"}"#.write(toFile: target + "/config.json", atomically: true, encoding: .utf8)
+    try! #"{"weight_map":{"weight":"nested/weights.safetensors"}}"#.write(toFile: target + "/model.safetensors.index.json", atomically: true, encoding: .utf8)
+    let cfg = planCfgJSON(engineMode: "auto", manualPath: nil, port: 8123, key: "k",
+                         name: "Qwen4", modelId: id, modelDir: nil, options: [:])
+    let root = try! prepareFlatHubCache(parseConfig(cfg).doc!, home: home)!
+    let alias = root + "/models--RadixArk--Qwen4-35B-A3B-Dflash2"
+    check((try? fm.destinationOfSymbolicLink(atPath: alias)) == former &&
+          fm.fileExists(atPath: alias + "/snapshots/rev/model.safetensors") &&
+          !fm.fileExists(atPath: root + "/models--incoai--Qwen4-35B-A3B-DFlash2"),
+          "1.8.0 flat cache: complete former Qwen4 draft remains available when new default is incomplete")
 }
 
 // 67. planLaunch happy path, the 1.3.0 module form: a manual kit + a package
@@ -6333,6 +6498,13 @@ do {
         check(r178.options.first { $0.flag == e.flag } == e,
               "s2b parse 1.7.8: \(e.flag) parses unchanged from 1.7.7")
     }
+    let r180 = parseServeOptions(fixtureServeOptions180)
+    check(r180.unrecognized.isEmpty && r180.options.map(\.flag) == inserted(r178.options.map(\.flag), "--ple-file-cache", before: "--expert-memory"),
+          "s2b parse 1.8.0: the real bottle table adds only PLE file caching in engine order")
+    check(r180.options.first { $0.flag == "--ple-file-cache" } == ServeOptionEntry(
+        flag: "--ple-file-cache", group: "memory", choices: ["on", "off"], defaultText: "off") &&
+          r180.options.first { $0.flag == "--kv-format" }?.choices == ["int8", "bf16", "nvfp4"],
+          "s2b parse 1.8.0: actual PLE default and KV choices are preserved")
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -6471,6 +6643,9 @@ do {
     check(!d177_178.inSync && d177_178.missingInKit == oneNew178
           && d177_178.missingInContract.isEmpty,
           "s2b diff: the 1.7.7 table vs the 1.7.8 contract -> the new flag missingInKit")
+    let r180d = parseServeOptions(fixtureServeOptions180)
+    check(registryDiff(r180d, contract: contract180, version: "1.8.0").inSync,
+          "s2b diff: the real 1.8.0 table matches its hand-authored contract")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171

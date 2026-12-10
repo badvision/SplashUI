@@ -470,7 +470,8 @@ public func folderTickState(folder: ModelFolder,
                           listDir: listDir, dirSize: dirSize)
             .map {
                 var st = modelTickState(model: ProfileModel(source: $0.source, id: $0.id, dir: $0.dir),
-                                         version: version, isDir: isDir, fileContents: fileContents)
+                                         version: version, isDir: isDir, fileContents: fileContents,
+                                         listDir: listDir)
                 st["size_bytes"] = $0.sizeBytes ?? NSNull()
                 return st
             }
@@ -560,12 +561,18 @@ public struct FamilyOptionFacts: Equatable {
     /// predates the per-family default (1.7.3 and earlier: one static
     /// default, the flag's OptionDef defValue).
     public let defaultActivations: String?
+    /// 1.8.0 family facts; nil preserves older contracts' option-wide choices.
+    public let kvFormats: [String]?
+    public let formerDrafts: [String]
     public init(unusable: [String], contextTokens: Int, maxContextTokens: Int,
-                defaultActivations: String? = nil) {
+                defaultActivations: String? = nil, kvFormats: [String]? = nil,
+                formerDrafts: [String] = []) {
         self.unusable = unusable
         self.contextTokens = contextTokens
         self.maxContextTokens = maxContextTokens
         self.defaultActivations = defaultActivations
+        self.kvFormats = kvFormats
+        self.formerDrafts = formerDrafts
     }
 }
 
@@ -1387,6 +1394,58 @@ public let contract178 = VersionContract(
             contextTokens: 1010000, maxContextTokens: 1010000, defaultActivations: "bf16"),
     ])
 
+/// 1.8.0: verified against the extracted bottle's serve_options.py and executed
+/// option_report. PLE file caching is opt-in; NVFP4 KV is Qwen4-only. Both
+/// Flint and Inkling can cap their self-opened thinking, but not strict-thinking.
+public let contract180 = VersionContract(
+    version: "1.8.0", flavor: .launcher,
+    options: sharedOptions178.map { option in
+        option.key == "kv_format"
+            ? OptionDef(flag: "--kv-format", key: "kv_format", kind: .value, group: "memory",
+                        defValue: "int8", choices: ["int8", "bf16", "nvfp4"])
+            : option
+    } + [
+        OptionDef(flag: "--ple-file-cache", key: "ple_file_cache", kind: .value, group: "memory",
+                  defValue: "off", choices: ["on", "off"]),
+    ] + launcherModelOptions150,
+    familyRegistry: contract178.familyRegistry.merging(
+        ["Qwen4-35B-A3B": "incoai/Qwen4-35B-A3B-DFlash2"], uniquingKeysWith: { $1 }),
+    familyRules: contract178.familyRules,
+    familyOptionFacts: [
+        "Qwen3.8-27B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--expert-memory", "--sparse-kv-memory", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16"]),
+        "Qwen3.6-35B-A3B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--sparse-kv-memory", "--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16"]),
+        "Qwen3.5-122B-A10B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--sparse-kv-memory", "--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16"]),
+        "Qwen3.8-Flash-Next": FamilyOptionFacts(
+            unusable: ["--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16"]),
+        "Qwen4-35B-A3B": FamilyOptionFacts(
+            unusable: ["--disable-ane", "--recalibrate-ane"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "bf16",
+            kvFormats: ["int8", "bf16", "nvfp4"], formerDrafts: ["RadixArk/Qwen4-35B-A3B-Dflash2"]),
+        "Flint": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--sparse-kv-memory", "--state-format",
+                       "--cached-states", "--reasoning-effort", "--default-reasoning-effort",
+                       "--strict-thinking", "--max-image-pixels", "--disable-ane", "--recalibrate-ane",
+                       "--loop-adapter", "--language-only"],
+            contextTokens: 262144, maxContextTokens: 262144, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16"]),
+        "Inkling-2-Mini": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--sparse-kv-memory", "--state-format",
+                       "--cached-states", "--strict-thinking", "--disable-ane", "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 1010000, maxContextTokens: 1010000, defaultActivations: "bf16",
+            kvFormats: ["int8", "bf16"]),
+    ])
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1405,6 +1464,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.7.6": contract176,
     "1.7.7": contract177,
     "1.7.8": contract178,
+    "1.8.0": contract180,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the
@@ -1989,6 +2049,12 @@ public func buildArgv(_ contract: VersionContract,
                 message: "\(opt.flag) is not usable with the \(family ?? "this family") family — dropped"))
             continue
         }
+        if opt.key == "kv_format", let supported = facts?.kvFormats ?? opt.choices,
+           !supported.contains(text) {
+            issues.append(ArgvIssue(severity: .error,
+                message: "--kv-format \(text) is not supported by \(family ?? "engine v" + contract.version); choose \(supported.joined(separator: " or "))"))
+            continue
+        }
         // 1.7.0 cross-check (the engine's check_serve_arguments hard-errors
         // when both are set): --reasoning-effort forces EVERY request's
         // effort; --default-reasoning-effort names only the effort of the
@@ -2091,12 +2157,18 @@ public struct Eligibility: Equatable {
     }
 }
 
-/// Local preparation in 1.5.0 still refuses nested shard filenames in a
-/// safetensors index (install/upstream.py:_weight_files). Such a model keeps
-/// the existing compatible Hub/flat-cache route instead of --model-dir.
+/// Local preparation requires the model files at the directory root. A Hub GGUF
+/// variant kept in a named subfolder must use the launcher's ID/variant route.
+/// Local preparation in 1.5.0 also refuses nested shard filenames in a
+/// safetensors index; such models use the Hub/flat-cache route.
 private func canPrepareLocalDir(_ dir: String?, isDir: (String) -> Bool,
-                                fileContents: (String) -> String?) -> Bool {
-    guard let dir, isDir(dir) else { return false }
+                                fileContents: (String) -> String?,
+                                listDir: (String) -> [String]?) -> Bool {
+    guard let dir, isDir(dir), let entries = listDir(dir),
+          entries.contains(where: {
+              ($0.hasSuffix(".gguf") && !$0.lowercased().contains("mmproj")) ||
+              $0.hasSuffix(".safetensors")
+          }) else { return false }
     if let text = fileContents(dir + "/model.safetensors.index.json"),
        let data = text.data(using: .utf8),
        let index = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -2271,7 +2343,8 @@ public func eligibility(kind: ModelKind,
 /// No repo-name family guesses and no second eligibility table in JavaScript.
 public func modelTickState(model: ProfileModel, version: String?, draftModel: String? = nil,
                            isDir: (String) -> Bool,
-                           fileContents: (String) -> String?) -> [String: Any] {
+                           fileContents: (String) -> String?,
+                           listDir: (String) -> [String]? = { _ in nil }) -> [String: Any] {
     let contract = contractFor(version, registry: launchRegistry).contract
     let kind = classifyModelDir(dir: model.dir, id: model.id, isDir: isDir, fileContents: fileContents)
     let files = modelDirFiles(model.dir, isDir: isDir, fileContents: fileContents)
@@ -2280,7 +2353,7 @@ public func modelTickState(model: ProfileModel, version: String?, draftModel: St
         ? Eligibility(verdict: .unrunnable, reason: "select a model from a registered model folder")
         : eligibility(kind: kind, contract: contract, modelId: model.id, modelDir: model.dir,
                       draftModel: draftModel, family: family, files: files,
-                      usingLocalDir: version.map { versionGE($0, "1.5.0") } == true && contract.option("model_dir") != nil && canPrepareLocalDir(model.dir, isDir: isDir, fileContents: fileContents) && kind != .package && kind != .assembly)
+                      usingLocalDir: version.map { versionGE($0, "1.5.0") } == true && contract.option("model_dir") != nil && canPrepareLocalDir(model.dir, isDir: isDir, fileContents: fileContents, listDir: listDir) && kind != .package && kind != .assembly)
     let drafter: String
     if model.source == "none" { drafter = "UNSET — select a model" }
     else if kind == .package { drafter = files.draft ? "PACKAGE — baked in draft/" : "MISSING — draft/ required" }
@@ -2298,10 +2371,13 @@ public func modelTickState(model: ProfileModel, version: String?, draftModel: St
     // An older contract (no per-family default) or unknown family -> null,
     // and the UI falls back to the defValue.
     let defaultActivations: Any = family.flatMap { contract.familyOptionFacts?[$0]?.defaultActivations } ?? NSNull()
+    // Unknown GGUF families stay unknown; the engine validates its own KV layout.
+    let kvFormats: Any = family.flatMap { contract.familyOptionFacts?[$0]?.kvFormats } ?? NSNull()
     return ["id": model.id ?? NSNull(), "dir": model.dir ?? NSNull(), "source": model.source,
             "kind": kind.rawValue, "eligibility": verdict.verdict.rawValue,
             "eligibility_reason": verdict.reason ?? NSNull(), "drafter": drafter,
-            "unusable_flags": unusable, "default_activations": defaultActivations]
+            "unusable_flags": unusable, "default_activations": defaultActivations,
+            "kv_formats": kvFormats]
 }
 
 /// The launch result (C3): everything `ServerProc.launch` consumes, + the plan
@@ -2360,6 +2436,58 @@ public struct LaunchConfig: Equatable {
     }
 }
 
+private func isGGUFModelFile(_ name: String) -> Bool {
+    !name.contains("/") && name.hasSuffix(".gguf") && !name.lowercased().contains("mmproj")
+}
+
+private func ggufTargetName(_ file: String) -> String {
+    var stem = String(file.dropLast(".gguf".count))
+    if let split = stem.range(of: #"-\d{5}-of-\d{5}$"#, options: .regularExpression) {
+        stem = String(stem[..<split.lowerBound])
+    }
+    return stem
+}
+
+private func modelVariant(_ modelId: String?) -> String? {
+    guard let modelId else { return nil }
+    let parts = modelId.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 2 else { return nil }
+    let repositoryAndVariant = String(parts[1]).split(separator: ":", maxSplits: 1,
+                                                       omittingEmptySubsequences: false)
+    guard repositoryAndVariant.count == 2, !repositoryAndVariant[1].isEmpty else { return nil }
+    return String(repositoryAndVariant[1])
+}
+
+/// Whether a snapshot has the GGUF target the launcher's `--model` variant
+/// selects, either at its root or in the variant-named folder.
+private func cachedGGUFTargetPresent(_ dir: String, variant: String?,
+                                     listDir: (String) -> [String]?) -> Bool {
+    guard let entries = listDir(dir) else { return false }
+    let rootTargets = entries.filter(isGGUFModelFile)
+    if let variant {
+        let wanted = variant.lowercased()
+        if let folder = entries.first(where: { $0.lowercased() == wanted }),
+           listDir(dir + "/" + folder)?.contains(where: isGGUFModelFile) == true {
+            return true
+        }
+        return rootTargets.contains { file in
+            let name = ggufTargetName(file).lowercased()
+            return name == wanted || name.hasSuffix("-" + wanted) || name.hasSuffix("." + wanted)
+        }
+    }
+    return Set(rootTargets.map(ggufTargetName)).count == 1
+}
+
+private func hasGGUFTargets(_ dir: String, isDir: (String) -> Bool,
+                            listDir: (String) -> [String]?) -> Bool {
+    guard let entries = listDir(dir) else { return false }
+    if entries.contains(where: isGGUFModelFile) { return true }
+    return entries.contains { name in
+        let child = dir + "/" + name
+        return isDir(child) && listDir(child)?.contains(where: isGGUFModelFile) == true
+    }
+}
+
 /// Resolve the current complete Hub snapshot by repo id, regardless of the
 /// profile's original library source. No Hub requests or model-file reads.
 public func cachedHubSnapshot(modelId: String, roots: [String],
@@ -2369,16 +2497,21 @@ public func cachedHubSnapshot(modelId: String, roots: [String],
                               requiresTokenizer: Bool = true, allowGGUF: Bool = false) -> String? {
     let parts = modelId.split(separator: "/", omittingEmptySubsequences: false)
     guard parts.count == 2, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return nil }
+    let repositoryAndVariant = String(parts[1]).split(separator: ":", maxSplits: 1,
+                                                       omittingEmptySubsequences: false)
+    guard !repositoryAndVariant[0].isEmpty, repositoryAndVariant[0] != ".",
+          repositoryAndVariant[0] != "..",
+          repositoryAndVariant.count == 1 || !repositoryAndVariant[1].isEmpty else { return nil }
+    let variant = repositoryAndVariant.count == 2 ? String(repositoryAndVariant[1]) : nil
     for root in roots {
-        let repo = root + "/models--" + parts.joined(separator: "--")
+        let repo = root + "/models--" + String(parts[0]) + "--" + String(repositoryAndVariant[0])
         guard let ref = fileContents(repo + "/refs/main")?.trimmingCharacters(in: .whitespacesAndNewlines),
               !ref.isEmpty, !ref.contains("/"), ref != ".", ref != ".." else { continue }
         let snapshot = repo + "/snapshots/" + ref
         guard isDir(snapshot), let entries = listDir(snapshot) else { continue }
         let files = Set(entries)
-        if allowGGUF {
-            let targets = files.filter { !$0.contains("/") && $0.hasSuffix(".gguf") && !$0.lowercased().contains("mmproj") }
-            if targets.count == 1 { return snapshot }
+        if allowGGUF && cachedGGUFTargetPresent(snapshot, variant: variant, listDir: listDir) {
+            return snapshot
         }
         guard files.contains("config.json"), fileContents(snapshot + "/config.json") != nil,
               !requiresTokenizer || files.isSuperset(of: ["tokenizer.json", "tokenizer_config.json"]) else { continue }
@@ -2467,11 +2600,21 @@ public func prepareFlatHubCache(_ doc: ConfigDoc, home: String) throws -> String
     // HF_HUB_CACHE applies to the whole launcher, including its DFlash2 draft.
     let contract = contractFor(nil, registry: launchRegistry).contract
     let family = deriveFamily(config: try? String(contentsOfFile: source + "/config.json", encoding: .utf8), contract: contract)
-    let draftId = profile.options["draft_model"]?.string ?? family.flatMap { contract.familyRegistry[$0] }
-    if let draftId, let draftSnapshot = cachedHubSnapshot(modelId: draftId, roots: roots,
+    let draftIds: [String]
+    if let explicit = profile.options["draft_model"]?.string {
+        draftIds = [explicit]
+    } else if let family, let draft = contract.familyRegistry[family] {
+        draftIds = [draft] + (contract.familyOptionFacts?[family]?.formerDrafts ?? [])
+    } else {
+        draftIds = []
+    }
+    // Keep each cached repository under its own name. The engine selects a
+    // complete former draft only when its new default is unavailable offline.
+    for draftId in draftIds {
+        guard let draftSnapshot = cachedHubSnapshot(modelId: draftId, roots: roots,
         isDir: { var d: ObjCBool = false; return fm.fileExists(atPath: $0, isDirectory: &d) && d.boolValue },
         fileContents: { try? String(contentsOfFile: $0, encoding: .utf8) },
-        listDir: { try? fm.contentsOfDirectory(atPath: $0) }, requiresTokenizer: false) {
+        listDir: { try? fm.contentsOfDirectory(atPath: $0) }, requiresTokenizer: false) else { continue }
         let draftRepo = URL(fileURLWithPath: draftSnapshot).deletingLastPathComponent().deletingLastPathComponent().path
         let destination = root + "/models--" + draftId.replacingOccurrences(of: "/", with: "--")
         if let existing = try? fm.destinationOfSymbolicLink(atPath: destination), existing != draftRepo {
@@ -2548,7 +2691,7 @@ public func planLaunch(_ data: Data,
     let projectors = localProjectors(selectedDir, listDir: listDir)
     let ambiguousProjector = projectors.count > 1 && profile.options["language_only"]?.bool != true &&
         profile.options["mmproj"]?.string?.isEmpty != false && hubSnapshot != nil
-    let selectedDirPreparable = canPrepareLocalDir(selectedDir, isDir: isDir, fileContents: fileContents) &&
+    let selectedDirPreparable = canPrepareLocalDir(selectedDir, isDir: isDir, fileContents: fileContents, listDir: listDir) &&
         selectedKind != .package && selectedKind != .assembly && !ambiguousProjector
     if !selectedDirPreparable, let hubSnapshot { dir = hubSnapshot }
     // Offline is a launch option. Unset means offline only for a model specified from a
@@ -2612,14 +2755,18 @@ public func planLaunch(_ data: Data,
                             error: issue, profileId: profile.id, profileName: profile.name)
     }
     if contract.flavor == .launcher {
-        let ggufFiles = dir.flatMap(listDir)?.filter { !$0.contains("/") && $0.hasSuffix(".gguf") && !$0.lowercased().contains("mmproj") } ?? []
-        if !ggufFiles.isEmpty && !supportsGGUF && !usingLocalDir {
+        let hasGGUF = dir.map { hasGGUFTargets($0, isDir: isDir, listDir: listDir) } ?? false
+        let hasCachedGGUF = dir.map {
+            cachedGGUFTargetPresent($0, variant: modelVariant(mid), listDir: listDir)
+        } ?? false
+        if hasGGUF && !supportsGGUF && !usingLocalDir {
             return LaunchConfig(modelId: mid, modelDir: dir, version: kr.version, tried: kr.tried,
                 error: "Engine \(kr.version ?? contract.version) does not support GGUF targets. Choose an installed engine whose upstream adapter supports GGUF (1.3.2 or later).",
                 profileId: profile.id, profileName: profile.name)
         }
         if offlineLaunch && !usingLocalDir && kind != .package && kind != .assembly {
-            guard let dir, isDir(dir), fileContents(dir + "/config.json") != nil || (supportsGGUF && ggufFiles.count == 1) else {
+            guard let dir, isDir(dir), fileContents(dir + "/config.json") != nil ||
+                    (supportsGGUF && hasCachedGGUF) else {
                 return LaunchConfig(modelId: mid, version: kr.version, tried: kr.tried,
                     error: "Installed model files for \(mid) are missing a compatible MLX or GGUF snapshot. Offline is on, so nothing downloads them: download this model explicitly or turn off the profile's offline option.",
                     profileId: profile.id, profileName: profile.name)
@@ -2817,7 +2964,7 @@ public func profilePreview(_ profile: Profile,
     let projectors = localProjectors(selectedDir, listDir: listDir)
     let ambiguousProjector = projectors.count > 1 && profile.options["language_only"]?.bool != true &&
         profile.options["mmproj"]?.string?.isEmpty != false && hubSnapshot != nil
-    let selectedDirPreparable = canPrepareLocalDir(selectedDir, isDir: isDir, fileContents: fileContents) &&
+    let selectedDirPreparable = canPrepareLocalDir(selectedDir, isDir: isDir, fileContents: fileContents, listDir: listDir) &&
         selectedKind != .package && selectedKind != .assembly && !ambiguousProjector
     if !selectedDirPreparable, let hubSnapshot { dir = hubSnapshot }
     let usingLocalDir = contract.flavor == .launcher &&
@@ -3918,8 +4065,12 @@ public func profileOptionDefinitions(version: String?) -> [[String: Any]] {
         if ["max_image_pixels", "language_only", "mmproj"].contains(o.key) { group = "vision" }
         // The chat template and the reasoning-effort pair belong with the model.
         if ["chat_template_file", "reasoning_effort", "forced_reasoning_effort"].contains(o.key) { group = "model" }
-        return ["key": o.key, "flag": o.flag, "kind": o.kind.rawValue, "group": group,
+        var definition: [String: Any] = ["key": o.key, "flag": o.flag, "kind": o.kind.rawValue, "group": group,
                 "default": o.defValue ?? NSNull(), "choices": o.choices ?? [], "requires": o.requires]
+        if o.key == "ple_file_cache" {
+            definition["help"] = "MLX PLE only; GGUF is unchanged. Uses the macOS file cache outside --max-memory; default off."
+        }
+        return definition
     }
 }
 

@@ -808,7 +808,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             var state = modelTickState(model: model, version: server.plan.version,
                                        draftModel: p.options["draft_model"]?.string,
                                        isDir: { isDir($0) },
-                                       fileContents: { try? String(contentsOfFile: $0, encoding: .utf8) })
+                                       fileContents: { try? String(contentsOfFile: $0, encoding: .utf8) },
+                                       listDir: { listDir($0) })
             state["id"] = p.id
             state["size_bytes"] = state_size ?? NSNull()
             return state
@@ -1623,7 +1624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         cfgPayload["profiles"] = (cfgPayload["profiles"] as? [[String: Any]] ?? []).map { profile in
             var merged = profile
             if let state = states.first(where: { $0["id"] as? String == profile["id"] as? String }) {
-                for key in ["eligibility", "eligibility_reason", "drafter", "kind", "size_bytes", "unusable_flags", "default_activations"] {
+                for key in ["eligibility", "eligibility_reason", "drafter", "kind", "size_bytes", "unusable_flags", "default_activations", "kv_formats"] {
                     merged[key] = state[key]
                 }
             }

@@ -1317,7 +1317,8 @@ function cfSyncOption(o, p, input, defs) {
   const missing = (o.requires || []).filter(k => { const v = p.options[k] ?? defs.find(d => d.key === k)?.default; return v == null || v === false || v === "false" || v === "0" || v === "" || (Array.isArray(v) && !v.length); });
   const row = input.closest('[data-option-row]');
   const invalid = (cfgValidateResult?.errors || []).find(e => e.includes("profile " + p.id + " option " + o.key + ":"));
-  if (invalid) row.dataset.tip = invalid; else row.dataset.tip = missing.length ? "Requires " + missing.join(", ") + " — set it first" : o.flag;
+  if (invalid) row.dataset.tip = invalid; else row.dataset.tip = missing.length ? "Requires " + missing.join(", ") + " — set it first" : o.help || o.flag;
+  row.querySelector('label').dataset.tip = o.help || o.flag;
   input.setAttribute('aria-invalid', String(!!invalid));
   row.classList.toggle("unmet", !!missing.length);
   row.querySelectorAll('input,button').forEach(c => { c.disabled = !!missing.length; });
@@ -1336,7 +1337,10 @@ function cfPaintOptionRows(id, items, p, defs) {
 }
 function cfRenderOptions(p) {
   if (!p) return;
-  const defs = cfOptionDefs(), esc = cfEscape;
+  const facts = (S && S.cfg && S.cfg.profiles || []).find(v => v.id === p.id);
+  const defs = cfOptionDefs().map(o => o.key === "kv_format" && Array.isArray(facts && facts.kv_formats)
+    ? { ...o, choices: (o.choices || []).filter(v => facts.kv_formats.includes(v)) } : o);
+  const esc = cfEscape;
   const gate = cfGatedFlags();
   const compute = defs.filter(o => o.group === "compute" && !gate.has(o.flag));
   cfPaintOptionRows("profileComputeOptions", compute, p, defs);

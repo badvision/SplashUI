@@ -36,6 +36,35 @@
     steps.push(value);
     return value;
   }
+  if (expected.freshLaunch) {
+    // Fresh launch: the app itself spawned the engine. Assertions are on the app's own
+    // state; the harness independently checks the engine process, /status and /v1/models.
+    try {
+      await until(() => window.__cfgReady && CF.draft && S && S.cfg && S.server && S.server.pid != null &&
+        S.cfg.restart_required === false, 'fresh engine launched, draft ready and restart baseline stamped', expected.freshTimeoutMS);
+      snapshot('fresh_ready');
+      check('engine spawned by this app, not adopted', S.server.launched_by_app === true,
+        { pid: S.server.pid, launched_by_app: S.server.launched_by_app });
+      check('launch baseline stamped: restart_required false', S.cfg.restart_required === false, S.cfg.restart_required);
+      check('active profile is the real active profile', S.cfg.active_profile === expected.profileId, S.cfg.active_profile);
+      check('engine kit is 1.8.0 with its own contract (no fallback, no registry drift)',
+        S.cfg.engine.valid === true && S.cfg.engine.version === expected.engineVersion &&
+        S.cfg.mapping_used === expected.engineVersion && S.cfg.mapping_fallback === false && S.cfg.registry_report === null,
+        { valid: S.cfg.engine.valid, version: S.cfg.engine.version, mapping: S.cfg.mapping_used,
+          fallback: S.cfg.mapping_fallback, registry_report: S.cfg.registry_report });
+      const entry = S.cfg.profiles.find(p => p.id === expected.profileId);
+      const args = entry && entry.preview ? entry.preview.args : [];
+      const at = args.indexOf('--model');
+      const modelExact = (at >= 0 && args[at + 1] === expected.modelId) || args.includes(`--model=${expected.modelId}`);
+      check('preview: offline, exact model ID, and no --model-dir on the GGUF cache route',
+        !!entry && entry.offline_effective === true && args.includes('--offline') && modelExact && !args.includes('--model-dir'),
+        { offline_effective: entry && entry.offline_effective, args_has_offline: args.includes('--offline'),
+          modelExact, model_dir: args.includes('--model-dir') });
+    } catch (error) { check('live hook completed', false, error.message); }
+    const failed = checks.filter(item => !item.pass).length;
+    return JSON.stringify({ suite: 'panel-live', checks, steps, ignoredInput, assertions: checks.length,
+      passed: checks.length - failed, failed });
+  }
   try {
     await until(() => window.__cfgReady && CF.draft && S && S.cfg && S.server && S.server.pid === expected.enginePID, 'draft + adopted engine');
     await until(() => S.cfg.folders && S.cfg.folders.length === expected.folderCount &&

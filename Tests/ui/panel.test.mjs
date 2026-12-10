@@ -106,7 +106,8 @@ function panel({ firstRun = false, optionDefs = null } = {}) {
         if (m.cmd === 'config.get') w.__cfgGet(clone(doc));
         if (m.cmd === 'config.reveal_key') w.__cfgRevealKey({ key: doc.globals.api_key });
         if (m.cmd === 'config.validate') {
-          const invalid = m.doc.profiles.find(p => p.options.kv_format && !['int8', 'bf16'].includes(p.options.kv_format));
+          const kvChoices = (optionDefs ?? DEFAULT_DEFS).find(o => o.key === 'kv_format')?.choices ?? [];
+          const invalid = m.doc.profiles.find(p => p.options.kv_format && !kvChoices.includes(p.options.kv_format));
           const names = m.doc.profiles.map(p => p.name);
           const duplicate = new Set(names).size !== names.length;
           const missingFolder = m.doc.globals.model_folders.find(f => f.path === '/fixture/not-a-directory');
@@ -1128,6 +1129,67 @@ try {
     old.close();
   });
 } finally { v178.close(); }
+
+// ---- 1.8.0: opt-in MLX PLE and per-family NVFP4, using the shipped DOM. ----
+const DEF_180 = [
+  ...DEFAULT_DEFS.filter(o => o.key !== 'kv_format'),
+  { key: 'kv_format', flag: '--kv-format', kind: 'value', group: 'memory', default: 'int8', choices: ['int8', 'bf16', 'nvfp4'], requires: [] },
+  { key: 'ple_file_cache', flag: '--ple-file-cache', kind: 'value', group: 'memory', default: 'off', choices: ['on', 'off'], requires: [], help: 'MLX PLE only; GGUF is unchanged. Uses the macOS file cache outside --max-memory; default off.' },
+  { key: 'activations', flag: '--activations', kind: 'value', group: 'api', default: 'auto', choices: ['auto', 'bf16'], requires: [] },
+  { key: 'thinking_token_budget', flag: '--thinking-token-budget', kind: 'value', group: 'api', default: null, requires: [] },
+  { key: 'thinking_end_text', flag: '--thinking-end-text', kind: 'value', group: 'api', default: null, requires: [] },
+  ...DEF_178
+];
+const v180 = panel({ optionDefs: DEF_180 });
+try {
+  const { w, $, tick, flushTimers } = v180;
+  const familyTick = (kvFormats, unusable = [], activations = 'bf16') => tick({ profiles: w.__test.S().cfg.profiles.map(p =>
+    p.id === 'p1' ? { ...p, kv_formats: kvFormats, unusable_flags: unusable, default_activations: activations } : p) });
+  w.showView('settings');
+  familyTick(['int8', 'bf16', 'nvfp4']);
+  check('1.8.0 PLE caching defaults off and its hint explicitly excludes GGUF benefit', () => {
+    $('ptabMemory').click();
+    const row = w.document.querySelector('[data-option-row="ple_file_cache"]');
+    assert.ok($('ptabMemoryPanel').contains(row));
+    assert.ok(row.querySelector('[data-value="off"]').classList.contains('on'));
+    assert.ok(row.querySelector('[data-option-reset]').hidden);
+    assert.match(row.dataset.tip, /MLX PLE only; GGUF is unchanged/);
+  });
+  check('1.8.0 Qwen4 unset activations displays bf16 without creating an override', () => {
+    $('ptabApi').click();
+    assert.ok(w.document.querySelector('[data-option-choice="activations"][data-value="bf16"]').classList.contains('on'));
+    assert.ok(w.document.querySelector('[data-option-reset="activations"]').hidden);
+    assert.equal(v180.doc().profiles[0].options.activations, undefined);
+  });
+  check('1.8.0 opt-in PLE and NVFP4 persist without restarting the engine', () => {
+    $('ptabMemory').click();
+    w.document.querySelector('[data-option-choice="ple_file_cache"][data-value="on"]').click();
+    flushTimers();
+    familyTick(['int8', 'bf16', 'nvfp4']);
+    w.document.querySelector('[data-option-choice="kv_format"][data-value="nvfp4"]').click();
+    flushTimers();
+    assert.equal(v180.doc().profiles[0].options.ple_file_cache, 'on');
+    assert.equal(v180.doc().profiles[0].options.kv_format, 'nvfp4');
+    assert.ok(!v180.commands.some(c => c.cmd === 'start' || c.cmd === 'restart'));
+  });
+  check('1.8.0 non-Qwen4 family removes NVFP4 and PLE without rewriting saved options', () => {
+    familyTick(['int8', 'bf16'], ['--ple-file-cache', '--strict-thinking']);
+    assert.equal(w.document.querySelector('[data-option-choice="kv_format"][data-value="nvfp4"]'), null);
+    assert.equal($('option-ple_file_cache'), null);
+    assert.equal(v180.doc().profiles[0].options.kv_format, 'nvfp4');
+  });
+  check('1.8.0 Flint and Inkling thinking controls remain available while strict-thinking is hidden', () => {
+    $('ptabApi').click();
+    assert.ok($('option-thinking_token_budget'));
+    assert.ok($('option-thinking_end_text'));
+    assert.equal(w.document.querySelector('[data-option-row="strict_thinking"]'), null);
+  });
+  check('1.8.0 unknown GGUF family leaves the engine-wide choices for engine validation', () => {
+    familyTick(null);
+    $('ptabMemory').click();
+    assert.ok(w.document.querySelector('[data-option-choice="kv_format"][data-value="nvfp4"]'));
+  });
+} finally { v180.close(); }
 
 // ---- S7: the model chooser ----
 const chooser = panel();

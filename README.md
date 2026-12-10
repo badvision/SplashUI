@@ -321,6 +321,21 @@ The environment variables formerly documented here are retired. Each one maps to
     alone. Nothing else on the new CLI surface to adopt (the rest of the
     release is the concurrent-Inkling crash fix, chat/streaming fixes, and
     download/serving reliability).
+  - **1.8.0**: adds the opt-in **MEMORY** setting `--ple-file-cache on|off`
+    (default off). It lets streamed **MLX PLE** tables use the macOS file cache
+    outside `--max-memory`; it does **not** change GGUF reads. The control is
+    hidden for families without PLE. `--kv-format` gains `nvfp4`, offered only
+    for **Qwen4-35B-A3B** when its family is known; other families and older
+    engines refuse an unsupported selection before launch. The default remains
+    `int8`. **Flint** and **Inkling-2-Mini** now support `--thinking-token-budget`
+    and `--thinking-end-text`, while `--strict-thinking` stays unavailable for
+    both. Qwen4's default draft becomes `incoai/Qwen4-35B-A3B-DFlash2`; offline
+    starts can still reuse the cached `RadixArk/Qwen4-35B-A3B-Dflash2` draft,
+    including through the app's isolated flat cache. Its unset activations remain
+    `bf16`, and an explicit `auto` is passed through. There are no new families.
+    The engine also updates Qwen3.5-122B-A10B's request-default temperature to
+    `0.6`; the app leaves sampling defaults to the engine unless the profile sets
+    an override. No new environment override is adopted.
   AUTO selects the highest valid installed Homebrew Splash version (numeric
   ordering across Apple-silicon and Intel prefixes). Only models the launcher
   cannot prepare, such as a legacy Splash package, use the module-kit fallback.
