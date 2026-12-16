@@ -1446,6 +1446,42 @@ public let contract180 = VersionContract(
             kvFormats: ["int8", "bf16"]),
     ])
 
+/// 1.8.2: verified against the extracted bottle's serve_options.py and the
+/// executed option_report — the family facts are byte-for-byte 1.8.0's, and
+/// the families.py diff is the Qwen4 tokenizer_release (an install-side
+/// borrowed tokenizer for MLX targets), no argv surface. Three surface
+/// deltas: --strict-thinking becomes a mode value (auto/on/off; a bare flag
+/// means on; default off), --ple-file-cache gains "auto" and defaults to it,
+/// and the new --gpu-share (whole percent 50–100, default 100) throttles the
+/// GPU's duty cycle.
+public let contract182 = VersionContract(
+    version: "1.8.2", flavor: .launcher,
+    options: sharedOptions178.map { option -> OptionDef in
+        switch option.key {
+        case "kv_format":
+            return OptionDef(flag: "--kv-format", key: "kv_format", kind: .value, group: "memory",
+                             defValue: "int8", choices: ["int8", "bf16", "nvfp4"])
+        case "strict_thinking":
+            return OptionDef(flag: "--strict-thinking", key: "strict_thinking", kind: .value, group: "api",
+                             defValue: "off", choices: ["auto", "on", "off"],
+                             envVar: "SPLASH_STRICT_THINKING")
+        default:
+            return option
+        }
+    }.flatMap { option -> [OptionDef] in
+        // The engine places --gpu-share between --decode-share and --disable-ane.
+        option.key == "decode_share"
+            ? [option, OptionDef(flag: "--gpu-share", key: "gpu_share", kind: .value,
+                                 group: "requests", defValue: "100")]
+            : [option]
+    } + [
+        OptionDef(flag: "--ple-file-cache", key: "ple_file_cache", kind: .value, group: "memory",
+                  defValue: "auto", choices: ["on", "off", "auto"]),
+    ] + launcherModelOptions150,
+    familyRegistry: contract180.familyRegistry,
+    familyRules: contract180.familyRules,
+    familyOptionFacts: contract180.familyOptionFacts)
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1465,6 +1501,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.7.7": contract177,
     "1.7.8": contract178,
     "1.8.0": contract180,
+    "1.8.2": contract182,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the

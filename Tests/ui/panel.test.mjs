@@ -1191,6 +1191,45 @@ try {
   });
 } finally { v180.close(); }
 
+// ---- 1.8.2: strict-thinking modes, PLE auto default, using the shipped DOM. ----
+const DEF_182 = DEF_180.map(o => o.key === 'strict_thinking'
+  ? { key: 'strict_thinking', flag: '--strict-thinking', kind: 'value', group: 'api', default: 'off', choices: ['auto', 'on', 'off'], requires: [] }
+  : o.key === 'ple_file_cache'
+  ? { ...o, default: 'auto', choices: ['on', 'off', 'auto'] }
+  : o).concat([
+  { key: 'gpu_share', flag: '--gpu-share', kind: 'value', group: 'requests', default: '100', choices: [], requires: [] },
+]);
+const v182 = panel({ optionDefs: DEF_182 });
+try {
+  const { w, $, flushTimers } = v182;
+  w.showView('settings');
+  check('1.8.2 PLE file cache defaults to auto with on/off/auto choices in the Memory tab', () => {
+    $('ptabMemory').click();
+    const row = w.document.querySelector('[data-option-row="ple_file_cache"]');
+    assert.ok(row && $('ptabMemoryPanel').contains(row));
+    assert.ok(row.querySelector('[data-value="auto"]').classList.contains('on'));
+    assert.ok(row.querySelector('[data-value="on"]'));
+    assert.ok(row.querySelector('[data-value="off"]'));
+    assert.ok(row.querySelector('[data-option-reset]').hidden);
+  });
+  check('1.8.2 strict-thinking renders auto/on/off in the API tab with off selected', () => {
+    $('ptabApi').click();
+    const row = w.document.querySelector('[data-option-row="strict_thinking"]');
+    assert.ok(row && $('ptabApiPanel').contains(row));
+    assert.ok(row.querySelector('[data-value="off"]').classList.contains('on'));
+    assert.ok(row.querySelector('[data-value="auto"]'));
+    assert.ok(row.querySelector('[data-value="on"]'));
+    assert.ok(row.querySelector('[data-option-reset]').hidden);
+  });
+  check('1.8.2 strict-thinking auto persists without a restart prompt', () => {
+    w.document.querySelector('[data-option-choice="strict_thinking"][data-value="auto"]').click();
+    flushTimers();
+    assert.equal(v182.doc().profiles[0].options.strict_thinking, 'auto');
+    assert.ok(!v182.doc().profiles[0].options.ple_file_cache);
+    assert.ok(!v182.commands.some(c => c.cmd === 'start' || c.cmd === 'restart'));
+  });
+} finally { v182.close(); }
+
 // ---- S7: the model chooser ----
 const chooser = panel();
 try {

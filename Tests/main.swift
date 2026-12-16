@@ -1295,19 +1295,22 @@ do {
     let q = contractFor("1.8.0", registry: launchRegistry)
     check(!q.fallback && q.contract.version == "1.8.0" && q.contract.flavor == .launcher,
           "contractFor: 1.8.0 is an exact launcher contract")
+    let r182 = contractFor("1.8.2", registry: launchRegistry)
+    check(!r182.fallback && r182.contract.version == "1.8.2" && r182.contract.flavor == .launcher,
+          "contractFor: 1.8.2 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.8.0) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.8.2) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.8.1", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.8.0",
-          "contractFor: unseen 1.8.1 -> latest authored 1.8.0 + fallback")
+    let newer = contractFor("1.8.3", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.8.2",
+          "contractFor: unseen 1.8.3 -> latest authored 1.8.2 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.8.0",
-          "contractFor: older 1.2.x -> latest authored 1.8.0 + fallback")
+    check(older.fallback == true && older.contract.version == "1.8.2",
+          "contractFor: older 1.2.x -> latest authored 1.8.2 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.8.0",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.8.2",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2283,7 +2286,7 @@ do {
                contract: VersionContract = contract180) -> (args: [String], env: [String: String], issues: [ArgvIssue]) {
         buildArgv(contract, profileValues: values, model: model, globals: globals, family: family)
     }
-    for contract in [contract178, contract180] {
+    for contract in [contract178, contract180, contract182] {
         let unset = build("Qwen4-35B-A3B", contract: contract)
         check(!unset.args.contains("--activations") && !unset.args.contains("--disable-ane") &&
               contract.familyOptionFacts?["Qwen4-35B-A3B"]?.defaultActivations == "bf16",
@@ -2315,6 +2318,27 @@ do {
     check(old.issues.contains { $0.severity == .error }, "1.7.8: a newly saved NVFP4 selection cannot reach the older engine")
     check(build(nil, ["kv_format": .string("nvfp4")]).issues.isEmpty,
           "1.8.0: unknown GGUF family is decided by the engine, never guessed from its repo name")
+    check(contract182.option("strict_thinking")?.kind == .value &&
+          contract182.option("strict_thinking")?.choices == ["auto", "on", "off"] &&
+          contract182.option("strict_thinking")?.defValue == "off" &&
+          contract182.option("strict_thinking")?.envVar == "SPLASH_STRICT_THINKING",
+          "1.8.2: --strict-thinking is a mode value (auto/on/off, default off, env SPLASH_STRICT_THINKING)")
+    check(contract182.option("gpu_share")?.flag == "--gpu-share" &&
+          contract182.option("gpu_share")?.group == "requests" &&
+          contract182.option("gpu_share")?.defValue == "100",
+          "1.8.2: --gpu-share is a requests-group percent, default 100")
+    check(contract182.option("ple_file_cache")?.defValue == "auto" &&
+          contract182.option("ple_file_cache")?.choices == ["on", "off", "auto"],
+          "1.8.2: --ple-file-cache defaults auto with on/off/auto choices")
+    let b182 = build("Qwen4-35B-A3B", ["strict_thinking": .string("auto"), "gpu_share": .string("80")], contract: contract182)
+    check(b182.issues.isEmpty &&
+          b182.args.firstIndex(of: "--strict-thinking").map { b182.args[$0 + 1] == "auto" } == true &&
+          b182.args.firstIndex(of: "--gpu-share").map { b182.args[$0 + 1] == "80" } == true,
+          "1.8.2: strict-thinking mode and gpu-share reach the engine")
+    let unset182 = build("Qwen4-35B-A3B", contract: contract182)
+    check(!unset182.args.contains("--strict-thinking") && !unset182.args.contains("--gpu-share") &&
+          !unset182.args.contains("--ple-file-cache"),
+          "1.8.2: unset mode, percent and PLE emit nothing")
     let tick = modelTickState(model: ProfileModel(source: "lmstudio", id: "owner/qwen4", dir: "/model"),
         version: "1.8.0", isDir: { $0 == "/model" },
         fileContents: { $0 == "/model/config.json" ? #"{"model_type":"qwen4_moe"}"# : nil })
@@ -2323,6 +2347,10 @@ do {
           "1.8.0 Qwen4 tick: bf16 default, family KV choices and new draft reach the settings panel")
     check(contract180.familyRules == contract178.familyRules,
           "1.8.0: no new model_type rule is invented")
+    check(contract182.familyRules == contract180.familyRules &&
+          contract182.familyRegistry == contract180.familyRegistry &&
+          contract182.familyOptionFacts == contract180.familyOptionFacts,
+          "1.8.2: families, drafts and facts are 1.8.0's (the diff is tokenizer_release, install-side)")
 }
 
 
@@ -2549,7 +2577,7 @@ do {
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.8.0", "fallback: a 1.3.9 kit maps to the 1.8.0 contract")
+    check(fallback == true && contract.version == "1.8.2", "fallback: a 1.3.9 kit maps to the 1.8.2 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -6505,6 +6533,16 @@ do {
         flag: "--ple-file-cache", group: "memory", choices: ["on", "off"], defaultText: "off") &&
           r180.options.first { $0.flag == "--kv-format" }?.choices == ["int8", "bf16", "nvfp4"],
           "s2b parse 1.8.0: actual PLE default and KV choices are preserved")
+    let r182 = parseServeOptions(fixtureServeOptions182)
+    check(r182.unrecognized.isEmpty && r182.options.map(\.flag) == inserted(r180.options.map(\.flag), "--gpu-share", before: "--disable-ane"),
+          "s2b parse 1.8.2: the real bottle table adds only --gpu-share, in engine order")
+    check(r182.options.first { $0.flag == "--strict-thinking" } == ServeOptionEntry(
+            flag: "--strict-thinking", group: "api", env: "SPLASH_STRICT_THINKING",
+            action: nil, defaultText: "off"),
+          "s2b parse 1.8.2: --strict-thinking is now a mode value (no action, default off)")
+    check(r182.options.first { $0.flag == "--ple-file-cache" } == ServeOptionEntry(
+            flag: "--ple-file-cache", group: "memory", choices: ["on", "off", "auto"], defaultText: "auto"),
+          "s2b parse 1.8.2: --ple-file-cache gains auto and defaults to it")
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -6646,6 +6684,9 @@ do {
     let r180d = parseServeOptions(fixtureServeOptions180)
     check(registryDiff(r180d, contract: contract180, version: "1.8.0").inSync,
           "s2b diff: the real 1.8.0 table matches its hand-authored contract")
+    let r182d = parseServeOptions(fixtureServeOptions182)
+    check(registryDiff(r182d, contract: contract182, version: "1.8.2").inSync,
+          "s2b diff: the real 1.8.2 table matches its hand-authored contract")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171
@@ -7397,8 +7438,8 @@ do {
     check(!defs177.contains { $0["key"] as? String == "strict_thinking" },
           "1.7.7 optdefs: the 1.7.8 option is absent (versioned registry)")
     var d = defaultConfig(home: "/home", now: now)
-    d.profiles[0].options["strict_thinking"] = .bool(true)
-    check(validateConfig(d).ok, "1.7.8 save: a strict-thinking bool saves")
+    d.profiles[0].options["strict_thinking"] = .string("on")
+    check(validateConfig(d).ok, "save: a strict-thinking mode saves under the latest (1.8.2) contract")
 }
 
 // 99. S7 kitArchOS: the kit dir name yields the arch + OS display.
