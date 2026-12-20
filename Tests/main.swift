@@ -1298,19 +1298,22 @@ do {
     let r182 = contractFor("1.8.2", registry: launchRegistry)
     check(!r182.fallback && r182.contract.version == "1.8.2" && r182.contract.flavor == .launcher,
           "contractFor: 1.8.2 is an exact launcher contract")
+    let r190 = contractFor("1.9.0", registry: launchRegistry)
+    check(!r190.fallback && r190.contract.version == "1.9.0" && r190.contract.flavor == .launcher,
+          "contractFor: 1.9.0 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.8.2) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.9.0) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.8.3", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.8.2",
-          "contractFor: unseen 1.8.3 -> latest authored 1.8.2 + fallback")
+    let newer = contractFor("1.9.1", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.9.0",
+          "contractFor: unseen 1.9.1 -> latest authored 1.9.0 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.8.2",
-          "contractFor: older 1.2.x -> latest authored 1.8.2 + fallback")
+    check(older.fallback == true && older.contract.version == "1.9.0",
+          "contractFor: older 1.2.x -> latest authored 1.9.0 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.8.2",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.9.0",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2286,7 +2289,7 @@ do {
                contract: VersionContract = contract180) -> (args: [String], env: [String: String], issues: [ArgvIssue]) {
         buildArgv(contract, profileValues: values, model: model, globals: globals, family: family)
     }
-    for contract in [contract178, contract180, contract182] {
+    for contract in [contract178, contract180, contract182, contract190] {
         let unset = build("Qwen4-35B-A3B", contract: contract)
         check(!unset.args.contains("--activations") && !unset.args.contains("--disable-ane") &&
               contract.familyOptionFacts?["Qwen4-35B-A3B"]?.defaultActivations == "bf16",
@@ -2351,6 +2354,49 @@ do {
           contract182.familyRegistry == contract180.familyRegistry &&
           contract182.familyOptionFacts == contract180.familyOptionFacts,
           "1.8.2: families, drafts and facts are 1.8.0's (the diff is tokenizer_release, install-side)")
+}
+
+// 1.9.0 upgrade edges: --decode-gap, the auto queue default, 64 lanes, and the
+// new Muse-Glimmer-1.5-30B family.
+do {
+    let model = ProfileModel(source: "hfid", id: "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K")
+    let globals = GlobalCfg(port: 8123, apiKey: "k")
+    func build(_ family: String?, _ values: [String: JSONValue] = [:],
+               contract: VersionContract = contract190) -> (args: [String], env: [String: String], issues: [ArgvIssue]) {
+        buildArgv(contract, profileValues: values, model: model, globals: globals, family: family)
+    }
+    check(contract190.option("decode_gap")?.flag == "--decode-gap" &&
+          contract190.option("decode_gap")?.group == "requests" &&
+          contract190.option("decode_gap")?.defValue == "500",
+          "1.9.0: --decode-gap is a requests-group ms value, default 500")
+    let order = contract190.options.map(\.key)
+    check(order.firstIndex(of: "decode_gap").map {
+        order[$0 - 1] == "decode_share" && order[$0 + 1] == "gpu_share"
+    } == true,
+          "1.9.0: --decode-gap sits between --decode-share and --gpu-share, as the engine places it")
+    check(contract190.option("queue_size")?.defValue == "auto",
+          "1.9.0: --queue-size defaults auto, not 32")
+    check(contract190.option("max_concurrent_requests")?.choices?.last == "64",
+          "1.9.0: --max-concurrent-requests rises to 64 lanes")
+    check(contract190.familyRegistry["Muse-Glimmer-1.5-30B"] == "meta-models/Muse-Glimmer-1.5-30B-assistant" &&
+          contract190.familyRules.contains(FamilyRule(configKey: "model_type", value: "muse_glimmer",
+                                                      family: "Muse-Glimmer-1.5-30B")),
+          "1.9.0: the Muse-Glimmer family carries its draft and its verified model_type rule")
+    check(contract190.familyOptionFacts?["Muse-Glimmer-1.5-30B"]?.defaultActivations == "bf16" &&
+          contract190.familyOptionFacts?["Muse-Glimmer-1.5-30B"]?.contextTokens == 1048576,
+          "1.9.0: Muse-Glimmer facts are the executed option_report's (bf16, 1M context)")
+    let unsetMuse = build("Muse-Glimmer-1.5-30B")
+    check(!unsetMuse.args.contains("--activations"),
+          "1.9.0 Muse: unset activations uses the family bf16 default and emits nothing")
+    let autoMuse = build("Muse-Glimmer-1.5-30B", ["activations": .string("auto")])
+    check(autoMuse.args.firstIndex(of: "--activations").map { autoMuse.args[$0 + 1] == "auto" } == true,
+          "1.9.0 Muse: explicit auto is emitted against the family bf16 default")
+    let gap = build("Muse-Glimmer-1.5-30B", ["decode_gap": .string("250")])
+    check(gap.args.firstIndex(of: "--decode-gap").map { gap.args[$0 + 1] == "250" } == true,
+          "1.9.0: decode-gap reaches the engine")
+    let unset190 = build("Qwen4-35B-A3B")
+    check(!unset190.args.contains("--decode-gap") && !unset190.args.contains("--queue-size"),
+          "1.9.0: unset decode-gap and auto queue emit nothing")
 }
 
 
@@ -2577,7 +2623,7 @@ do {
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.8.2", "fallback: a 1.3.9 kit maps to the 1.8.2 contract")
+    check(fallback == true && contract.version == "1.9.0", "fallback: a 1.3.9 kit maps to the 1.9.0 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -6543,6 +6589,14 @@ do {
     check(r182.options.first { $0.flag == "--ple-file-cache" } == ServeOptionEntry(
             flag: "--ple-file-cache", group: "memory", choices: ["on", "off", "auto"], defaultText: "auto"),
           "s2b parse 1.8.2: --ple-file-cache gains auto and defaults to it")
+    let r190 = parseServeOptions(fixtureServeOptions190)
+    check(r190.unrecognized.isEmpty && r190.options.map(\.flag) == inserted(r182.options.map(\.flag), "--decode-gap", before: "--gpu-share"),
+          "s2b parse 1.9.0: the real bottle table adds only --decode-gap, in engine order")
+    check(r190.options.first { $0.flag == "--decode-gap" } == ServeOptionEntry(
+            flag: "--decode-gap", group: "requests", defaultText: "DEFAULT_DECODE_GAP_MS"),
+          "s2b parse 1.9.0: --decode-gap is a requests-group ms value defaulting to the engine's 500")
+    check(r190.options.first { $0.flag == "--queue-size" }?.defaultText == nil,
+          "s2b parse 1.9.0: --queue-size now defaults to auto (None as written)")
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -6687,6 +6741,9 @@ do {
     let r182d = parseServeOptions(fixtureServeOptions182)
     check(registryDiff(r182d, contract: contract182, version: "1.8.2").inSync,
           "s2b diff: the real 1.8.2 table matches its hand-authored contract")
+    let r190d = parseServeOptions(fixtureServeOptions190)
+    check(registryDiff(r190d, contract: contract190, version: "1.9.0").inSync,
+          "s2b diff: the real 1.9.0 table matches its hand-authored contract")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171

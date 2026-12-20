@@ -321,6 +321,27 @@ The environment variables formerly documented here are retired. Each one maps to
     alone. Nothing else on the new CLI surface to adopt (the rest of the
     release is the concurrent-Inkling crash fix, chat/streaming fixes, and
     download/serving reliability).
+  - **1.8.2**: `--strict-thinking` becomes a mode value (`auto`/`on`/`off`,
+    default `off`) instead of a bare flag; `--ple-file-cache` gains `auto`
+    and defaults to it; and the new `--gpu-share` (whole percent 50–100,
+    default 100) throttles the GPU's duty cycle. Family registry, model_type
+    rules and per-family facts are 1.8.0's — the executed 1.8.2
+    `option_report` is byte-identical, and the `families.py` diff is
+    install-side only.
+  - **1.9.0**: adds one launcher flag over 1.8.2. `--decode-gap`
+    (requests; whole milliseconds 1 to the engine's loop-stall budget,
+    default 500) — the longest a prompt's prefill may run at once while
+    other requests decode; lower keeps their output smoother and slows
+    that prompt. `--queue-size` now defaults `auto` (twice
+    `--max-concurrent-requests`, at least 32) instead of 32, and
+    `--max-concurrent-requests` rises 8 → 64. A new family,
+    **Muse-Glimmer-1.5-30B**, joins the registry (the GGUF
+    `meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K`, draft
+    `meta-models/Muse-Glimmer-1.5-30B-assistant`; `model_type`
+    `muse_glimmer`, verified against the real Hub `config.json`; `bf16`
+    activations by default, 1M-token context, image and video). The other
+    seven families' facts are 1.8.0's — the executed 1.9.0
+    `option_report` is byte-for-byte theirs.
   - **1.8.0**: adds the opt-in **MEMORY** setting `--ple-file-cache on|off`
     (default off). It lets streamed **MLX PLE** tables use the macOS file cache
     outside `--max-memory`; it does **not** change GGUF reads. The control is

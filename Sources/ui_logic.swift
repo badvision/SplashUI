@@ -1482,6 +1482,67 @@ public let contract182 = VersionContract(
     familyRules: contract180.familyRules,
     familyOptionFacts: contract180.familyOptionFacts)
 
+/// 1.9.0: verified against the extracted bottle's serve_options.py and the
+/// executed option_report (engine facts from the bottle's engine binary). The
+/// shared table adds exactly 1 flag over 1.8.2 — --decode-gap (requests; whole
+/// milliseconds 1 to the engine's loop-stall budget, default 500) — which the
+/// engine places between --decode-share and --gpu-share. Two surface deltas
+/// ride with it: --queue-size now defaults auto (twice
+/// --max-concurrent-requests, at least 32) instead of 32, and
+/// --max-concurrent-requests rises 8 -> 64. The family registry gains the new
+/// Muse-Glimmer-1.5-30B family (draft meta-models/Muse-Glimmer-1.5-30B-
+/// assistant; its model_type rule, muse_glimmer, verified against the real Hub
+/// config.json of meta-models/Muse-Glimmer-1.5-30B); its facts are the
+/// executed 1.9.0 option_report's — the other seven families are byte-for-byte
+/// 1.8.0's.
+public let contract190 = VersionContract(
+    version: "1.9.0", flavor: .launcher,
+    options: sharedOptions178.map { option -> OptionDef in
+        switch option.key {
+        case "kv_format":
+            return OptionDef(flag: "--kv-format", key: "kv_format", kind: .value, group: "memory",
+                             defValue: "int8", choices: ["int8", "bf16", "nvfp4"])
+        case "strict_thinking":
+            return OptionDef(flag: "--strict-thinking", key: "strict_thinking", kind: .value, group: "api",
+                             defValue: "off", choices: ["auto", "on", "off"],
+                             envVar: "SPLASH_STRICT_THINKING")
+        case "queue_size":
+            return OptionDef(flag: "--queue-size", key: "queue_size", kind: .value, group: "requests",
+                             defValue: "auto")
+        case "max_concurrent_requests":
+            return OptionDef(flag: "--max-concurrent-requests", key: "max_concurrent_requests",
+                             kind: .value, group: "requests", defValue: "4",
+                             choices: (1...64).map(String.init))
+        default:
+            return option
+        }
+    }.flatMap { option -> [OptionDef] in
+        // The engine places --decode-gap between --decode-share and --gpu-share.
+        option.key == "decode_share"
+            ? [option,
+               OptionDef(flag: "--decode-gap", key: "decode_gap", kind: .value,
+                         group: "requests", defValue: "500"),
+               OptionDef(flag: "--gpu-share", key: "gpu_share", kind: .value,
+                         group: "requests", defValue: "100")]
+            : [option]
+    } + [
+        OptionDef(flag: "--ple-file-cache", key: "ple_file_cache", kind: .value, group: "memory",
+                  defValue: "auto", choices: ["on", "off", "auto"]),
+    ] + launcherModelOptions150,
+    familyRegistry: contract180.familyRegistry.merging(
+        ["Muse-Glimmer-1.5-30B": "meta-models/Muse-Glimmer-1.5-30B-assistant"],
+        uniquingKeysWith: { $1 }),
+    familyRules: contract180.familyRules + [
+        FamilyRule(configKey: "model_type", value: "muse_glimmer", family: "Muse-Glimmer-1.5-30B"),
+    ],
+    familyOptionFacts: (contract180.familyOptionFacts ?? [:]).merging(
+        ["Muse-Glimmer-1.5-30B": FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--expert-memory", "--sparse-kv-memory",
+                       "--state-format", "--cached-states", "--strict-thinking", "--loop-adapter"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "bf16",
+            kvFormats: ["int8", "bf16"])],
+        uniquingKeysWith: { $1 }))
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1502,6 +1563,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.7.8": contract178,
     "1.8.0": contract180,
     "1.8.2": contract182,
+    "1.9.0": contract190,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the

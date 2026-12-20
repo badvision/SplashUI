@@ -1230,6 +1230,34 @@ try {
   });
 } finally { v182.close(); }
 
+// ---- 1.9.0: --decode-gap in the API tab, auto queue default, 64 lanes. ----
+// Groups are the post-mapping ones the panel matches (requests -> api).
+const DEF_190 = DEF_182.concat([
+  { key: 'decode_gap', flag: '--decode-gap', kind: 'value', group: 'api', default: '500', choices: [], requires: [] },
+  { key: 'queue_size', flag: '--queue-size', kind: 'value', group: 'api', default: 'auto', choices: [], requires: [] },
+  { key: 'max_concurrent_requests', flag: '--max-concurrent-requests', kind: 'value', group: 'api', default: '4',
+    choices: Array.from({ length: 64 }, (_, i) => String(i + 1)), requires: [] },
+]);
+const v190 = panel({ optionDefs: DEF_190 });
+try {
+  const { w, $ } = v190;
+  w.showView('settings');
+  check('1.9.0 decode-gap renders in the API tab defaulting to 500', () => {
+    $('ptabApi').click();
+    const row = w.document.querySelector('[data-option-row="decode_gap"]');
+    assert.ok(row && $('ptabApiPanel').contains(row));
+    assert.equal(row.querySelector('[data-option="decode_gap"]').placeholder, '500');
+  });
+  check('1.9.0 queue-size shows its auto default in the API tab', () => {
+    const row = w.document.querySelector('[data-option-row="queue_size"]');
+    assert.equal(row.querySelector('[data-option="queue_size"]').placeholder, 'auto');
+  });
+  check('1.9.0 max-concurrent-requests offers lanes up to 64', () => {
+    const row = w.document.querySelector('[data-option-row="max_concurrent_requests"]');
+    assert.ok(row.querySelector('[data-option-choice="max_concurrent_requests"][data-value="64"]'));
+  });
+} finally { v190.close(); }
+
 // ---- S7: the model chooser ----
 const chooser = panel();
 try {
