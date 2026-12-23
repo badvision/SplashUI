@@ -1543,6 +1543,75 @@ public let contract190 = VersionContract(
             kvFormats: ["int8", "bf16"])],
         uniquingKeysWith: { $1 }))
 
+/// 1.9.1: verified against the extracted bottle's serve_options.py (whose
+/// diff over 1.9.0 is two surface deltas) and the executed option_report;
+/// families.py is byte-identical to 1.9.0's, so the family registry, model_type
+/// rules and the other six families' facts carry over verbatim. The deltas:
+/// the new --expert-file-cache (memory; off/on, default off, needs=experts —
+/// the engine places it between --expert-memory and --sparse-kv-memory) and
+/// --kv-format gains q4_gs32_zpf16, for Muse Glimmer alone. The executed
+/// report adds --expert-file-cache to Qwen3.8-27B's and Muse's unusable lists
+/// and q4_gs32_zpf16 to Muse's kv_formats.
+public let contract191 = VersionContract(
+    version: "1.9.1", flavor: .launcher,
+    options: sharedOptions178.map { option -> OptionDef in
+        switch option.key {
+        case "kv_format":
+            return OptionDef(flag: "--kv-format", key: "kv_format", kind: .value, group: "memory",
+                             defValue: "int8", choices: ["int8", "bf16", "nvfp4", "q4_gs32_zpf16"])
+        case "strict_thinking":
+            return OptionDef(flag: "--strict-thinking", key: "strict_thinking", kind: .value, group: "api",
+                             defValue: "off", choices: ["auto", "on", "off"],
+                             envVar: "SPLASH_STRICT_THINKING")
+        case "queue_size":
+            return OptionDef(flag: "--queue-size", key: "queue_size", kind: .value, group: "requests",
+                             defValue: "auto")
+        case "max_concurrent_requests":
+            return OptionDef(flag: "--max-concurrent-requests", key: "max_concurrent_requests",
+                             kind: .value, group: "requests", defValue: "4",
+                             choices: (1...64).map(String.init))
+        default:
+            return option
+        }
+    }.flatMap { option -> [OptionDef] in
+        // The engine places --decode-gap between --decode-share and --gpu-share,
+        // and --expert-file-cache between --expert-memory and --sparse-kv-memory.
+        switch option.key {
+        case "decode_share":
+            return [option,
+                    OptionDef(flag: "--decode-gap", key: "decode_gap", kind: .value,
+                              group: "requests", defValue: "500"),
+                    OptionDef(flag: "--gpu-share", key: "gpu_share", kind: .value,
+                              group: "requests", defValue: "100")]
+        case "expert_memory":
+            return [option,
+                    OptionDef(flag: "--expert-file-cache", key: "expert_file_cache", kind: .value,
+                              group: "memory", defValue: "off", choices: ["off", "on"])]
+        default:
+            return [option]
+        }
+    } + [
+        OptionDef(flag: "--ple-file-cache", key: "ple_file_cache", kind: .value, group: "memory",
+                  defValue: "auto", choices: ["on", "off", "auto"]),
+    ] + launcherModelOptions150,
+    familyRegistry: contract190.familyRegistry,
+    familyRules: contract190.familyRules,
+    familyOptionFacts: {
+        var facts = contract190.familyOptionFacts ?? [:]
+        facts["Qwen3.8-27B"] = FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--expert-memory", "--expert-file-cache",
+                       "--sparse-kv-memory", "--loop-adapter"],
+            contextTokens: 262144, maxContextTokens: 1010000, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16"])
+        facts["Muse-Glimmer-1.5-30B"] = FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--expert-memory", "--expert-file-cache",
+                       "--sparse-kv-memory", "--state-format", "--cached-states", "--strict-thinking",
+                       "--loop-adapter"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "bf16",
+            kvFormats: ["int8", "bf16", "q4_gs32_zpf16"])
+        return facts
+    }())
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1564,6 +1633,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.8.0": contract180,
     "1.8.2": contract182,
     "1.9.0": contract190,
+    "1.9.1": contract191,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the

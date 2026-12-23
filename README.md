@@ -328,6 +328,16 @@ The environment variables formerly documented here are retired. Each one maps to
     rules and per-family facts are 1.8.0's — the executed 1.8.2
     `option_report` is byte-identical, and the `families.py` diff is
     install-side only.
+  - **1.9.1**: adds one launcher flag over 1.9.0 and one KV format.
+    `--expert-file-cache` (memory; `off|on`, default off) keeps the reads of
+    streamed experts a decode step waits for in the macOS file cache while
+    memory pressure is normal — reclaimable file pages outside `--max-memory`,
+    so a repeated expert read is not an SSD read. `--kv-format` gains
+    `q4_gs32_zpf16`, offered for **Muse-Glimmer-1.5-30B** alone (its sliding
+    windows stay bf16). `families.py` is byte-identical to 1.9.0's; the
+    executed `option_report` adds `--expert-file-cache` to Qwen3.8-27B's and
+    Muse's unusable lists and `q4_gs32_zpf16` to Muse's `kv_formats` — the
+    other six families' facts are 1.9.0's byte-for-byte.
   - **1.9.0**: adds one launcher flag over 1.8.2. `--decode-gap`
     (requests; whole milliseconds 1 to the engine's loop-stall budget,
     default 500) — the longest a prompt's prefill may run at once while

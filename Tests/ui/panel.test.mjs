@@ -1258,6 +1258,43 @@ try {
   });
 } finally { v190.close(); }
 
+// ---- 1.9.1: --expert-file-cache in MEMORY, q4_gs32_zpf16 for Muse. ----
+const DEF_191 = DEF_190.map(o => o.key === 'kv_format'
+  ? { ...o, choices: ['int8', 'bf16', 'nvfp4', 'q4_gs32_zpf16'] }
+  : o).concat([
+  { key: 'expert_file_cache', flag: '--expert-file-cache', kind: 'value', group: 'memory', default: 'off', choices: ['off', 'on'], requires: [] },
+]);
+const v191 = panel({ optionDefs: DEF_191 });
+try {
+  const { w, $, tick, flushTimers } = v191;
+  const familyTick = (kvFormats, unusable = []) => tick({ profiles: w.__test.S().cfg.profiles.map(p =>
+    p.id === 'p1' ? { ...p, kv_formats: kvFormats, unusable_flags: unusable } : p) });
+  w.showView('settings');
+  check('1.9.1 expert-file-cache renders in the MEMORY tab defaulting off', () => {
+    $('ptabMemory').click();
+    const row = w.document.querySelector('[data-option-row="expert_file_cache"]');
+    assert.ok($('ptabMemoryPanel').contains(row));
+    assert.ok(row.querySelector('[data-value="off"]').classList.contains('on'));
+  });
+  check('1.9.1 kv-format offers q4_gs32_zpf16 only with Muse family facts', () => {
+    familyTick(['int8', 'bf16', 'q4_gs32_zpf16']);
+    assert.ok(w.document.querySelector('[data-option-choice="kv_format"][data-value="q4_gs32_zpf16"]'));
+    familyTick(['int8', 'bf16']);
+    assert.equal(w.document.querySelector('[data-option-choice="kv_format"][data-value="q4_gs32_zpf16"]'), null);
+  });
+  check('1.9.1 expert families without experts hide expert-file-cache, saved value untouched', () => {
+    familyTick(['int8', 'bf16'], ['--expert-file-cache']);
+    assert.equal(w.document.querySelector('[data-option-row="expert_file_cache"]'), null);
+    w.document.querySelector('[data-option-choice="kv_format"]');
+    familyTick(['int8', 'bf16', 'q4_gs32_zpf16'], []);
+    w.document.querySelector('[data-option-choice="expert_file_cache"][data-value="on"]').click();
+    flushTimers();
+    familyTick(['int8', 'bf16', 'q4_gs32_zpf16'], ['--expert-file-cache']);
+    assert.equal(v191.doc().profiles[0].options.expert_file_cache, 'on');
+    assert.ok(!v191.commands.some(c => c.cmd === 'start' || c.cmd === 'restart'));
+  });
+} finally { v191.close(); }
+
 // ---- S7: the model chooser ----
 const chooser = panel();
 try {

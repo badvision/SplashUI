@@ -1301,19 +1301,22 @@ do {
     let r190 = contractFor("1.9.0", registry: launchRegistry)
     check(!r190.fallback && r190.contract.version == "1.9.0" && r190.contract.flavor == .launcher,
           "contractFor: 1.9.0 is an exact launcher contract")
+    let r191 = contractFor("1.9.1", registry: launchRegistry)
+    check(!r191.fallback && r191.contract.version == "1.9.1" && r191.contract.flavor == .launcher,
+          "contractFor: 1.9.1 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.9.0) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.9.1) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.9.1", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.9.0",
-          "contractFor: unseen 1.9.1 -> latest authored 1.9.0 + fallback")
+    let newer = contractFor("1.9.2", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.9.1",
+          "contractFor: unseen 1.9.2 -> latest authored 1.9.1 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.9.0",
-          "contractFor: older 1.2.x -> latest authored 1.9.0 + fallback")
+    check(older.fallback == true && older.contract.version == "1.9.1",
+          "contractFor: older 1.2.x -> latest authored 1.9.1 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.9.0",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.9.1",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2399,6 +2402,40 @@ do {
           "1.9.0: unset decode-gap and auto queue emit nothing")
 }
 
+// 1.9.1 upgrade edges: --expert-file-cache between --expert-memory and
+// --sparse-kv-memory, and Muse's q4_gs32_zpf16 KV format.
+do {
+    let model = ProfileModel(source: "hfid", id: "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K")
+    let globals = GlobalCfg(port: 8123, apiKey: "k")
+    func build191(_ family: String?, _ values: [String: JSONValue] = [:]) -> [String] {
+        buildArgv(contract191, profileValues: values, model: model, globals: globals, family: family).args
+    }
+    check(contract191.option("expert_file_cache")?.flag == "--expert-file-cache" &&
+          contract191.option("expert_file_cache")?.group == "memory" &&
+          contract191.option("expert_file_cache")?.defValue == "off" &&
+          contract191.option("expert_file_cache")?.choices == ["off", "on"],
+          "1.9.1: --expert-file-cache is a memory-group off/on value, default off")
+    let order = contract191.options.map(\.key)
+    check(order.firstIndex(of: "expert_file_cache").map {
+        order[$0 - 1] == "expert_memory" && order[$0 + 1] == "sparse_kv_memory"
+    } == true,
+          "1.9.1: --expert-file-cache sits between --expert-memory and --sparse-kv-memory, as the engine places it")
+    check(contract191.option("kv_format")?.choices?.last == "q4_gs32_zpf16",
+          "1.9.1: --kv-format gains q4_gs32_zpf16")
+    check(contract191.familyOptionFacts?["Muse-Glimmer-1.5-30B"]?.kvFormats == ["int8", "bf16", "q4_gs32_zpf16"] &&
+          contract191.familyOptionFacts?["Qwen3.8-27B"]?.unusable.contains("--expert-file-cache") == true &&
+          contract191.familyOptionFacts?["Muse-Glimmer-1.5-30B"]?.unusable.contains("--expert-file-cache") == true,
+          "1.9.1: the executed report's two fact deltas land (Muse kv + both unusable lists)")
+    check(contract191.familyOptionFacts?["Qwen4-35B-A3B"] == contract190.familyOptionFacts?["Qwen4-35B-A3B"] &&
+          contract191.familyOptionFacts?["Flint"] == contract190.familyOptionFacts?["Flint"],
+          "1.9.1: the other six families' facts are 1.9.0's byte-for-byte")
+    let efc = build191("Qwen3.8-Flash-Next", ["expert_file_cache": .string("on")])
+    check(efc.firstIndex(of: "--expert-file-cache").map { efc[$0 + 1] == "on" } == true,
+          "1.9.1: expert-file-cache reaches the engine")
+    check(!build191("Qwen3.8-Flash-Next").contains("--expert-file-cache"),
+          "1.9.1: unset expert-file-cache emits nothing")
+}
+
 
 // 32. THE D9(b) HEADLINE ANCHOR (amended per open item 5): with the seeded
 // default config, the 1.3.0 module argv is byte-identical to the golden baseline
@@ -2623,7 +2660,7 @@ do {
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.9.0", "fallback: a 1.3.9 kit maps to the 1.9.0 contract")
+    check(fallback == true && contract.version == "1.9.1", "fallback: a 1.3.9 kit maps to the 1.9.1 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -6597,6 +6634,14 @@ do {
           "s2b parse 1.9.0: --decode-gap is a requests-group ms value defaulting to the engine's 500")
     check(r190.options.first { $0.flag == "--queue-size" }?.defaultText == nil,
           "s2b parse 1.9.0: --queue-size now defaults to auto (None as written)")
+    let r191 = parseServeOptions(fixtureServeOptions191)
+    check(r191.unrecognized.isEmpty && r191.options.map(\.flag) == inserted(r190.options.map(\.flag), "--expert-file-cache", before: "--sparse-kv-memory"),
+          "s2b parse 1.9.1: the real bottle table adds only --expert-file-cache, in engine order")
+    check(r191.options.first { $0.flag == "--expert-file-cache" } == ServeOptionEntry(
+            flag: "--expert-file-cache", group: "memory", choices: ["off", "on"], defaultText: "off"),
+          "s2b parse 1.9.1: --expert-file-cache is an off/on memory value defaulting off")
+    check(r191.options.first { $0.flag == "--kv-format" }?.choices == ["int8", "bf16", "nvfp4", "q4_gs32_zpf16"],
+          "s2b parse 1.9.1: --kv-format gains q4_gs32_zpf16")
     // A mangled block (non-string first arg): the good blocks parse, the bad
     // one is reported, not fatal.
     let mangled = """
@@ -6744,6 +6789,9 @@ do {
     let r190d = parseServeOptions(fixtureServeOptions190)
     check(registryDiff(r190d, contract: contract190, version: "1.9.0").inSync,
           "s2b diff: the real 1.9.0 table matches its hand-authored contract")
+    let r191d = parseServeOptions(fixtureServeOptions191)
+    check(registryDiff(r191d, contract: contract191, version: "1.9.1").inSync,
+          "s2b diff: the real 1.9.1 table matches its hand-authored contract")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171

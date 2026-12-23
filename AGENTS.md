@@ -56,6 +56,24 @@ dependencies (swiftc + WebKit + Foundation only).
   re-anchor the fallback/latest assertions, and review the new CLI for options the
   app should adopt — adopt the beneficial ones, document the rest. A 1.4.1-style
   release (options byte-identical, only families changed) is legal and expected.
+- **Engine upgrade procedure (operational).** The agent session usually runs
+  *through* Splash, so never leave the engine down at the end of an upgrade:
+  finish with `./restart_app.sh` (quits the app, relaunches it, and exits only
+  once the engine answers on :8123 — that is the "splash is running"
+  guarantee). Steps: (1) get the new keg's truth without touching the install
+  (`brew fetch splash`; when the new version is already installed, the Cellar
+  *is* the keg, and the previous version's tree comes from
+  `https://github.com/incoai/splash/releases/download/<prev>/splash-<prev>-arm64-macos26.tar.gz`);
+  (2) diff `server/serve_options.py` and `install/families.py`; (3) execute the
+  kit's own report for per-family facts — from the kit root,
+  `./python/bin/python3 install/families.py` (it runs the engine's `families`
+  command and prints the option_report); (4) author the new `VersionContract`
+  + registry entry, extract `Tests/fixtureNNN.swift` from the bottle's
+  SERVE_OPTIONS table, re-anchor the `contractFor` fallback/latest assertions
+  in `Tests/main.swift`, and add the 1.9.x-style edge + DOM assertions;
+  (5) `./run_tests.sh`; (6) `./restart_app.sh` as the live proof; (7) release:
+  `git tag <ver> && gh release create <ver>` — tags carry no assets (the
+  1.9.0 pattern), plus the Info.plist version bump and README history entry.
 - **Settings screen widens the window** (D19): the panel animates its width per view —
   status 520pt, settings 820pt (the three-column layout needs the room; the extra width
   goes to the detail column). Height is driven by status content only; the settings screen
