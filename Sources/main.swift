@@ -139,7 +139,7 @@ final class ServerProc {
     }
 
     func launch() {
-        guard pid == nil, !portAlive(port: port, host: plan.host ?? Cfg.host) else { return }
+        guard pid == nil, !portAlive(port: port, host: loopbackHost(plan.host ?? Cfg.host)) else { return }
         // Fresh engine log + tail symlink on every attempt, before the pre-flight,
         // so even a missing-install failure lands in /tmp (the panel + `tail -f`).
         let stamp = ISO8601DateFormatter().string(from: Date())
@@ -1090,7 +1090,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func get(_ path: String, _ done: @escaping (Data?) -> Void) {
         // D9: the host + port + key come from the launch plan (config.json), not env.
         let port = server.port
-        let host = server.plan.host ?? Cfg.host
+        // A 0.0.0.0/:: bind listens on every interface; a client must dial
+        // loopback, not the bind address, or the probe never connects.
+        let host = loopbackHost(server.plan.host ?? Cfg.host)
         let key = configStore.doc.globals.apiKey
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { done(nil); return }
         var req = URLRequest(url: url)
