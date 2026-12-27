@@ -338,6 +338,14 @@ The environment variables formerly documented here are retired. Each one maps to
     executed `option_report` adds `--expert-file-cache` to Qwen3.8-27B's and
     Muse's unusable lists and `q4_gs32_zpf16` to Muse's `kv_formats` — the
     other six families' facts are 1.9.0's byte-for-byte.
+  - **1.9.2**: no new flags — the option table is 1.9.1's shape (the diff is
+    help text only: `--activations` and `--verify-rows` reworded, and
+    `--thinking-end-text`/`--thinking-token-budget` drop `needs=thinking_budget`,
+    which never gated them in any family's unusable list). The executed
+    `option_report` flips two families' `--activations` default `bf16` → `auto`
+    — **Muse-Glimmer-1.5-30B** and **Qwen4-35B-A3B** (Inkling-2-Mini stays
+    `bf16`) — and adds a per-family `tower_sources` fact the app does not
+    consume yet.
   - **1.9.0**: adds one launcher flag over 1.8.2. `--decode-gap`
     (requests; whole milliseconds 1 to the engine's loop-stall budget,
     default 500) — the longest a prompt's prefill may run at once while

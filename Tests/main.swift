@@ -1304,19 +1304,22 @@ do {
     let r191 = contractFor("1.9.1", registry: launchRegistry)
     check(!r191.fallback && r191.contract.version == "1.9.1" && r191.contract.flavor == .launcher,
           "contractFor: 1.9.1 is an exact launcher contract")
+    let r192 = contractFor("1.9.2", registry: launchRegistry)
+    check(!r192.fallback && r192.contract.version == "1.9.2" && r192.contract.flavor == .launcher,
+          "contractFor: 1.9.2 is an exact launcher contract")
 }
 
-// 28. contractFor: unseen versions -> the LATEST authored (1.9.1) + fallback =
+// 28. contractFor: unseen versions -> the LATEST authored (1.9.2) + fallback =
 // true (D3: launch proceeds; S7 shows the "FALLBACK MAPPING" cap).
 do {
-    let newer = contractFor("1.9.2", registry: launchRegistry)
-    check(newer.fallback == true && newer.contract.version == "1.9.1",
-          "contractFor: unseen 1.9.2 -> latest authored 1.9.1 + fallback")
+    let newer = contractFor("1.9.3", registry: launchRegistry)
+    check(newer.fallback == true && newer.contract.version == "1.9.2",
+          "contractFor: unseen 1.9.3 -> latest authored 1.9.2 + fallback")
     let older = contractFor("1.2.9", registry: launchRegistry)
-    check(older.fallback == true && older.contract.version == "1.9.1",
-          "contractFor: older 1.2.x -> latest authored 1.9.1 + fallback")
+    check(older.fallback == true && older.contract.version == "1.9.2",
+          "contractFor: older 1.2.x -> latest authored 1.9.2 + fallback")
     let unreadable = contractFor(nil, registry: launchRegistry)
-    check(unreadable.fallback == true && unreadable.contract.version == "1.9.1",
+    check(unreadable.fallback == true && unreadable.contract.version == "1.9.2",
           "contractFor: unreadable release.json (nil) -> the latest authored + fallback")
 }
 
@@ -2436,6 +2439,47 @@ do {
           "1.9.1: unset expert-file-cache emits nothing")
 }
 
+// 1.9.2 upgrade edges: the activations default flips bf16 -> auto for
+// Muse-Glimmer-1.5-30B and Qwen4-35B-A3B (Inkling-2-Mini stays bf16); the
+// option table, registry and rules are 1.9.1's byte-for-byte.
+do {
+    check(contract192.options == contract191.options &&
+          contract192.familyRegistry == contract191.familyRegistry &&
+          contract192.familyRules == contract191.familyRules,
+          "1.9.2: the option table, family registry and rules carry over from 1.9.1")
+    check(contract192.familyOptionFacts?["Muse-Glimmer-1.5-30B"]?.defaultActivations == "auto" &&
+          contract192.familyOptionFacts?["Qwen4-35B-A3B"]?.defaultActivations == "auto" &&
+          contract192.familyOptionFacts?["Inkling-2-Mini"]?.defaultActivations == "bf16",
+          "1.9.2: the executed report's activations flips land (Muse + Qwen4 auto, Inkling stays bf16)")
+    check(contract192.familyOptionFacts?["Qwen4-35B-A3B"]?.unusable ==
+          contract191.familyOptionFacts?["Qwen4-35B-A3B"]?.unusable &&
+          contract192.familyOptionFacts?["Qwen4-35B-A3B"]?.kvFormats ==
+          contract191.familyOptionFacts?["Qwen4-35B-A3B"]?.kvFormats,
+          "1.9.2: Qwen4's other facts are 1.9.1's (only activations changed)")
+    let model = ProfileModel(source: "hfid", id: "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K")
+    let globals = GlobalCfg(port: 8123, apiKey: "k")
+    func build192(_ family: String?, _ values: [String: JSONValue] = [:]) -> [String] {
+        buildArgv(contract192, profileValues: values, model: model, globals: globals, family: family).args
+    }
+    check(!build192("Muse-Glimmer-1.5-30B").contains("--activations"),
+          "1.9.2 Muse: unset activations against the new auto default emits nothing")
+    check(!build192("Muse-Glimmer-1.5-30B", ["activations": .string("auto")]).contains("--activations"),
+          "1.9.2 Muse: an explicit auto is omitted against the family's new auto default")
+    let bf16Args = build192("Muse-Glimmer-1.5-30B", ["activations": .string("bf16")])
+    check(bf16Args.firstIndex(of: "--activations").map { bf16Args[$0 + 1] == "bf16" } == true,
+          "1.9.2 Muse: an explicit bf16 still reaches the engine")
+    let q4 = buildArgv(contract192, profileValues: [:],
+                       model: ProfileModel(source: "lmstudio", id: "org/q4", dir: "/m/q4"),
+                       globals: globals, family: "Qwen4-35B-A3B")
+    check(!q4.args.contains("--activations"),
+          "1.9.2 Qwen4: unset activations against the new auto default emits nothing")
+    let tick = modelTickState(model: ProfileModel(source: "lmstudio", id: "org/q4", dir: "/m/q4"),
+        version: "1.9.2", isDir: { $0 == "/m/q4" },
+        fileContents: { $0 == "/m/q4/config.json" ? #"{"model_type":"qwen4_moe"}"# : nil })
+    check(tick["default_activations"] as? String == "auto",
+          "1.9.2 tick: the Qwen4 family's new auto default rides the tick")
+}
+
 
 // 32. THE D9(b) HEADLINE ANCHOR (amended per open item 5): with the seeded
 // default config, the 1.3.0 module argv is byte-identical to the golden baseline
@@ -2656,11 +2700,11 @@ do {
 }
 
 // 41. Fallback in the builder: a 1.3.9 kit (no authored contract) runs the latest
-// authored mapping (1.8.0) with fallback = true — the launch proceeds (D3); S7
+// authored mapping (1.9.2) with fallback = true — the launch proceeds (D3); S7
 // surfaces the cap.
 do {
     let (contract, fallback) = contractFor("1.3.9", registry: launchRegistry)
-    check(fallback == true && contract.version == "1.9.1", "fallback: a 1.3.9 kit maps to the 1.9.1 contract")
+    check(fallback == true && contract.version == "1.9.2", "fallback: a 1.3.9 kit maps to the 1.9.2 contract")
     let res = buildArgv(contract, profileValues: ["state_format": .string("bf16")],
                         model: ProfileModel(source: "hfid", id: "m/r"),
                         globals: GlobalCfg(port: 8123, apiKey: "k"))
@@ -6637,6 +6681,9 @@ do {
     let r191 = parseServeOptions(fixtureServeOptions191)
     check(r191.unrecognized.isEmpty && r191.options.map(\.flag) == inserted(r190.options.map(\.flag), "--expert-file-cache", before: "--sparse-kv-memory"),
           "s2b parse 1.9.1: the real bottle table adds only --expert-file-cache, in engine order")
+    let r192 = parseServeOptions(fixtureServeOptions192)
+    check(r192.unrecognized.isEmpty && r192.options.map(\.flag) == r191.options.map(\.flag),
+          "s2b parse 1.9.2: the real bottle table's flag set is 1.9.1's (help-text-only delta)")
     check(r191.options.first { $0.flag == "--expert-file-cache" } == ServeOptionEntry(
             flag: "--expert-file-cache", group: "memory", choices: ["off", "on"], defaultText: "off"),
           "s2b parse 1.9.1: --expert-file-cache is an off/on memory value defaulting off")
@@ -6792,6 +6839,9 @@ do {
     let r191d = parseServeOptions(fixtureServeOptions191)
     check(registryDiff(r191d, contract: contract191, version: "1.9.1").inSync,
           "s2b diff: the real 1.9.1 table matches its hand-authored contract")
+    let r192d = parseServeOptions(fixtureServeOptions192)
+    check(registryDiff(r192d, contract: contract192, version: "1.9.2").inSync,
+          "s2b diff: the real 1.9.2 table matches its hand-authored contract")
     let threeNew171 = ["--max-concurrent-requests", "--recalibrate-ane", "--sampling-default"]
     let d171_170 = registryDiff(r171b, contract: contract170, version: "1.7.1")
     check(!d171_170.inSync && d171_170.missingInContract == threeNew171

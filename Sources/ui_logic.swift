@@ -1612,6 +1612,38 @@ public let contract191 = VersionContract(
         return facts
     }())
 
+/// 1.9.2: verified against the extracted bottle's serve_options.py (46 flags,
+/// the same shape as 1.9.1's — the diff is help text only: --activations and
+/// --verify-rows reworded, and --thinking-end-text/--thinking-token-budget drop
+/// needs=thinking_budget, which never appeared in any family's unusable list,
+/// so the app-side gating is unchanged) and the executed option_report. The
+/// report's deltas: a new per-family `tower_sources` fact (the app consumes
+/// nothing from it yet) and two families' activations default flipping
+/// bf16 -> auto — Muse-Glimmer-1.5-30B and Qwen4-35B-A3B (Inkling-2-Mini stays
+/// bf16). The option table, family registry and model_type rules carry over
+/// verbatim from 1.9.1.
+public let contract192 = VersionContract(
+    version: "1.9.2", flavor: .launcher,
+    options: contract191.options,
+    familyRegistry: contract191.familyRegistry,
+    familyRules: contract191.familyRules,
+    familyOptionFacts: {
+        var facts = contract191.familyOptionFacts ?? [:]
+        facts["Muse-Glimmer-1.5-30B"] = FamilyOptionFacts(
+            unusable: ["--ple-memory", "--ple-file-cache", "--expert-memory", "--expert-file-cache",
+                       "--sparse-kv-memory", "--state-format", "--cached-states", "--strict-thinking",
+                       "--loop-adapter"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16", "q4_gs32_zpf16"])
+        if let q4 = facts["Qwen4-35B-A3B"] {
+            facts["Qwen4-35B-A3B"] = FamilyOptionFacts(
+                unusable: q4.unusable, contextTokens: q4.contextTokens,
+                maxContextTokens: q4.maxContextTokens, defaultActivations: "auto",
+                kvFormats: q4.kvFormats, formerDrafts: q4.formerDrafts)
+        }
+        return facts
+    }())
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1634,6 +1666,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.8.2": contract182,
     "1.9.0": contract190,
     "1.9.1": contract191,
+    "1.9.2": contract192,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the
