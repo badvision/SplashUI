@@ -346,6 +346,14 @@ The environment variables formerly documented here are retired. Each one maps to
     — **Muse-Glimmer-1.5-30B** and **Qwen4-35B-A3B** (Inkling-2-Mini stays
     `bf16`) — and adds a per-family `tower_sources` fact the app does not
     consume yet.
+  - **1.9.3**: adds the **Mistral 5 Nano** family **NemoChonk-Nano-95B-A7B**
+    (draft `tlwu/NemoChonk-Nano-95B-A7B-DFlash2`; `model_type` rule
+    `mistral_large5`, verified against the real Hub config). No new flags —
+    the option table is 1.9.2's shape (help-text-only diff, plus the
+    `needs=` rename `ple_table` → `streamed_table`, which never gated either
+    option). The executed `option_report` adds a `min_p` key to every
+    family's published sampling (the engine applies it; the contract carries
+    no sampling).
   - **1.9.0**: adds one launcher flag over 1.8.2. `--decode-gap`
     (requests; whole milliseconds 1 to the engine's loop-stall budget,
     default 500) — the longest a prompt's prefill may run at once while

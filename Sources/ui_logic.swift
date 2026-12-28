@@ -1644,6 +1644,34 @@ public let contract192 = VersionContract(
         return facts
     }())
 
+/// 1.9.3: verified against the extracted bottle's serve_options.py (46 flags,
+/// the same shape as 1.9.2's — the diff is help text only, plus the
+/// needs= rename ple_table -> streamed_table on --ple-file-cache/--ple-memory,
+/// which never appeared in any family's unusable list, so the app-side gating
+/// is unchanged) and the executed option_report. The report's deltas: the new
+/// Mistral 5 Nano family NemoChonk-Nano-95B-A7B (draft tlwu/
+/// NemoChonk-Nano-95B-A7B-DFlash2; its model_type rule, mistral_large5,
+/// verified against the real Hub config.json of the mlx-community conversion)
+/// and a `min_p` key added to every family's published sampling (the engine
+/// applies it; the contract carries no sampling). The option table, the eight
+/// existing families' facts and the registry/rules carry over verbatim.
+public let contract193 = VersionContract(
+    version: "1.9.3", flavor: .launcher,
+    options: contract192.options,
+    familyRegistry: contract192.familyRegistry.merging(
+        ["NemoChonk-Nano-95B-A7B": "tlwu/NemoChonk-Nano-95B-A7B-DFlash2"],
+        uniquingKeysWith: { $1 }),
+    familyRules: contract192.familyRules + [
+        FamilyRule(configKey: "model_type", value: "mistral_large5", family: "NemoChonk-Nano-95B-A7B"),
+    ],
+    familyOptionFacts: (contract192.familyOptionFacts ?? [:]).merging(
+        ["NemoChonk-Nano-95B-A7B": FamilyOptionFacts(
+            unusable: ["--sparse-kv-memory", "--strict-thinking", "--disable-ane",
+                       "--recalibrate-ane", "--loop-adapter"],
+            contextTokens: 1048576, maxContextTokens: 1048576, defaultActivations: "auto",
+            kvFormats: ["int8", "bf16"])],
+        uniquingKeysWith: { $1 }))
+
 /// The default registry: every authored version.
 public let launchRegistry = LaunchRegistry(contracts: [
     "1.3.0": contract130,
@@ -1667,6 +1695,7 @@ public let launchRegistry = LaunchRegistry(contracts: [
     "1.9.0": contract190,
     "1.9.1": contract191,
     "1.9.2": contract192,
+    "1.9.3": contract193,
 ])
 
 /// D16: the contract for a kit's release.json version. An exact hit when the
